@@ -1,0 +1,97 @@
+"use client"
+
+import { useState, useEffect } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { createClient } from "@/lib/supabase/client"
+import { logError } from "@/lib/utils"
+
+export function RoomStatus() {
+  const [roomTypes, setRoomTypes] = useState<any[]>([])
+
+  useEffect(() => {
+    loadRoomTypes()
+  }, [])
+
+  const loadRoomTypes = async () => {
+    try {
+      const supabase = createClient()
+      const { data: types, error: typesError } = await supabase
+        .from('room_types')
+        .select('*')
+        .order('name')
+
+      if (typesError) throw typesError
+
+      // Get room counts for each type
+      const typesWithCounts = await Promise.all(
+        (types || []).map(async (type) => {
+          const { data: rooms } = await supabase
+            .from('rooms')
+            .select('id, status')
+            .eq('room_type_id', type.id)
+
+          const total = rooms?.length || 0
+          const occupied = rooms?.filter(r => r.status === 'occupied').length || 0
+
+          return {
+            ...type,
+            total,
+            occupied,
+            available: total - occupied,
+          }
+        })
+      )
+
+      setRoomTypes(typesWithCounts)
+    } catch (error) {
+      logError('ROOM_STATUS_LOAD_ERROR', error, { function: 'loadRoomTypes' })
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Room Status</CardTitle>
+        <CardDescription>Current room availability by type</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="space-y-4">
+          {roomTypes.length === 0 ? (
+            <div className="text-center py-8 text-muted-foreground">No room types found</div>
+          ) : (
+            roomTypes.map((type) => (
+              <div key={type.id} className="p-4 border rounded-lg">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="font-medium">{type.name}</h3>
+                  <span className="text-sm text-muted-foreground">
+                    ${type.base_price}/day
+                  </span>
+                </div>
+                <div className="flex items-center gap-4 text-sm">
+                  <span className="text-green-600">
+                    {type.available} available
+                  </span>
+                  <span className="text-muted-foreground">
+                    {type.occupied} occupied
+                  </span>
+                  <span className="text-muted-foreground">
+                    {type.total} total
+                  </span>
+                </div>
+                <div className="mt-2 w-full bg-muted rounded-full h-2">
+                  <div
+                    className="bg-primary h-2 rounded-full transition-all"
+                    style={{ width: `${(type.occupied / type.total) * 100}%` }}
+                  />
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+
+
