@@ -35,6 +35,7 @@ import { EditGuestDialog } from "@/components/guests/edit-guest-dialog"
 import { DeleteGuestDialog } from "@/components/guests/delete-guest-dialog"
 import type { Guest } from "@/types"
 import { format } from "date-fns"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export default function GuestsPage() {
   const { toast } = useToast()
@@ -53,10 +54,17 @@ export default function GuestsPage() {
 
   const loadRoomTypes = async () => {
     try {
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        setRoomTypes(mockData.roomTypes)
+        return
+      }
+
       const supabase = createClient()
       const { data, error } = await supabase
         .from('room_types')
         .select('*')
+        .eq('is_active', true)
         .order('name')
 
       if (error) throw error
@@ -69,6 +77,14 @@ export default function GuestsPage() {
 const loadGuests = async () => {
   try {
     setLoading(true)
+    
+    if (isDemoMode()) {
+      const mockData = generateMockData()
+      setGuests(mockData.guests as Guest[])
+      setLoading(false)
+      return
+    }
+    
     const supabase = createClient()
 
     // 1) Load all guests
@@ -80,9 +96,10 @@ const loadGuests = async () => {
           id,
           checkin,
           checkout,
-          no_of_rooms,
-          room_type,
-          status
+          number_of_rooms,
+          room_type_id,
+          status,
+          room_type:room_types(name)
         )
       `)
       .order('created_at', { ascending: false })
@@ -124,7 +141,7 @@ const loadGuests = async () => {
     setGuests(filteredData)
 
   } catch (error) {
-    console.error('Error loading guests:', error)
+    logError('GUESTS_LOAD_ERROR', error, { function: 'loadGuests' })
     toast({
       title: "Error",
       description: "Failed to load guests. Please try again.",
@@ -313,7 +330,7 @@ const loadGuests = async () => {
                         </TableCell>
                         <TableCell>
                           <span className="text-sm font-medium">
-                            ${(guest.total_spent || 0).toLocaleString()}
+                            ₹{(guest.total_spent || 0).toLocaleString('en-IN')}
                           </span>
                         </TableCell>
                         <TableCell>

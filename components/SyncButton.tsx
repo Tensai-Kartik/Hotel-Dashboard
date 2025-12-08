@@ -2,6 +2,7 @@
 
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
+import { logError } from "@/lib/utils"
 import { useState } from "react"
 
 export function SyncButton() {
@@ -26,9 +27,8 @@ export function SyncButton() {
       })
 
     } catch (error: unknown) {
-      console.error('Sync error:', error)
+      logError('SYNC_BUTTON_ERROR', error, { function: 'handleSync' })
 
-      // 🔥 minimal required fix
       const message =
         error instanceof Error
           ? error.message

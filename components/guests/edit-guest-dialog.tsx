@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
+import { ImageUpload } from "@/components/ui/image-upload"
 import type { Guest } from "@/types"
 
 const guestSchema = z.object({
@@ -40,6 +41,7 @@ interface EditGuestDialogProps {
 export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGuestDialogProps) {
   const { toast } = useToast()
   const [loading, setLoading] = useState(false)
+  const [imageUrl, setImageUrl] = useState<string | null>(guest.image_url || null)
 
   const form = useForm<GuestFormData>({
     resolver: zodResolver(guestSchema),
@@ -61,6 +63,7 @@ export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGu
         phone: guest.phone || "",
         address: guest.address || "",
       })
+      setImageUrl(guest.image_url || null)
     }
   }, [open, guest, form])
 
@@ -77,6 +80,7 @@ export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGu
           email: data.email || null,
           phone: data.phone,
           address: data.address || null,
+          image_url: imageUrl,
           updated_at: new Date().toISOString(),
         })
         .eq('id', guest.id)
@@ -177,6 +181,14 @@ export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGu
               placeholder="123 Main St, City, Country"
             />
           </div>
+
+          <ImageUpload
+            value={imageUrl}
+            onChange={setImageUrl}
+            bucket="guest-images"
+            label="Profile Picture"
+            disabled={loading}
+          />
 
           <DialogFooter>
             <Button

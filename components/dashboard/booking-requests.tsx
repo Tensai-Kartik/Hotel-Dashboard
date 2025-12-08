@@ -9,6 +9,7 @@ import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import type { Booking } from "@/types"
 import { Check, X } from "lucide-react"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export function BookingRequests() {
   const router = useRouter()
@@ -19,10 +20,26 @@ export function BookingRequests() {
 
   useEffect(() => {
     loadBookings()
+    // Refresh every 30 seconds to get new booking requests
+    const interval = setInterval(loadBookings, 30000)
+    return () => clearInterval(interval)
   }, [])
 
   const loadBookings = async () => {
     try {
+      setLoading(true)
+      
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Filter for pending bookings only
+        const pendingBookings = mockData.bookings.filter(
+          (b: any) => b.status === 'pending'
+        ) as Booking[]
+        setBookings(pendingBookings.slice(0, 5))
+        setLoading(false)
+        return
+      }
+
       const supabase = createClient()
       const { data, error } = await supabase
         .from('bookings')
@@ -47,6 +64,18 @@ export function BookingRequests() {
   const handleAccept = async (bookingId: string) => {
     try {
       setProcessing(bookingId)
+      
+      if (isDemoMode()) {
+        // In demo mode, just remove from list
+        setBookings(bookings.filter(b => b.id !== bookingId))
+        toast({
+          title: "Success (Demo)",
+          description: "Booking has been confirmed (demo mode).",
+        })
+        setProcessing(null)
+        return
+      }
+
       const response = await fetch(`/api/bookings/${bookingId}/accept`, {
         method: 'POST',
       })
@@ -83,6 +112,18 @@ export function BookingRequests() {
   const handleDecline = async (bookingId: string) => {
     try {
       setProcessing(bookingId)
+      
+      if (isDemoMode()) {
+        // In demo mode, just remove from list
+        setBookings(bookings.filter(b => b.id !== bookingId))
+        toast({
+          title: "Success (Demo)",
+          description: "Booking has been declined (demo mode).",
+        })
+        setProcessing(null)
+        return
+      }
+
       const response = await fetch(`/api/bookings/${bookingId}/decline`, {
         method: 'POST',
       })
@@ -124,7 +165,20 @@ export function BookingRequests() {
           <CardDescription>Pending bookings awaiting approval</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="text-center py-8 text-muted-foreground">Loading...</div>
+          <div className="space-y-4">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="animate-pulse flex items-center justify-between p-4 border rounded-lg">
+                <div className="space-y-2 flex-1">
+                  <div className="h-4 bg-muted rounded w-32" />
+                  <div className="h-3 bg-muted rounded w-48" />
+                </div>
+                <div className="flex gap-2">
+                  <div className="h-9 w-9 bg-muted rounded" />
+                  <div className="h-9 w-9 bg-muted rounded" />
+                </div>
+              </div>
+            ))}
+          </div>
         </CardContent>
       </Card>
     )
@@ -148,12 +202,12 @@ export function BookingRequests() {
                 key={booking.id}
                 className="flex items-center justify-between p-4 border rounded-lg"
               >
-                <div>
+                <div className="flex-1">
                   <p className="font-medium">
-                    {(booking.guest as any)?.first_name} {(booking.guest as any)?.last_name}
+                    {(booking.guest as any)?.first_name || 'Guest'} {(booking.guest as any)?.last_name || ''}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {(booking.room_type as any)?.name} • {new Date(booking.checkin).toLocaleDateString()}
+                    {(booking.room_type as any)?.name || 'Room'} • {new Date(booking.checkin).toLocaleDateString()} → {new Date(booking.checkout).toLocaleDateString()}
                   </p>
                 </div>
                 <div className="flex gap-2">

@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export function RoomStatus() {
   const [roomTypes, setRoomTypes] = useState<any[]>([])
@@ -14,10 +15,29 @@ export function RoomStatus() {
 
   const loadRoomTypes = async () => {
     try {
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Generate room counts for each type
+        const typesWithCounts = mockData.roomTypes.map((type: any) => {
+          const roomsForType = mockData.rooms.filter((r: any) => r.room_type_id === type.id)
+          const total = roomsForType.length
+          const occupied = roomsForType.filter((r: any) => r.status === 'occupied').length
+          return {
+            ...type,
+            total,
+            occupied,
+            available: total - occupied,
+          }
+        })
+        setRoomTypes(typesWithCounts)
+        return
+      }
+
       const supabase = createClient()
       const { data: types, error: typesError } = await supabase
         .from('room_types')
         .select('*')
+        .eq('is_active', true)
         .order('name')
 
       if (typesError) throw typesError
@@ -64,7 +84,7 @@ export function RoomStatus() {
                 <div className="flex items-center justify-between mb-2">
                   <h3 className="font-medium">{type.name}</h3>
                   <span className="text-sm text-muted-foreground">
-                    ${type.base_price}/day
+                    ₹{type.base_price}/day
                   </span>
                 </div>
                 <div className="flex items-center gap-4 text-sm">
@@ -81,7 +101,7 @@ export function RoomStatus() {
                 <div className="mt-2 w-full bg-muted rounded-full h-2">
                   <div
                     className="bg-primary h-2 rounded-full transition-all"
-                    style={{ width: `${(type.occupied / type.total) * 100}%` }}
+                    style={{ width: `${type.total > 0 ? (type.occupied / type.total) * 100 : 0}%` }}
                   />
                 </div>
               </div>

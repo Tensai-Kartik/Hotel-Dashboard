@@ -34,6 +34,7 @@ import { AddReviewDialog } from "@/components/reviews/add-review-dialog"
 import { EditReviewDialog } from "@/components/reviews/edit-review-dialog"
 import type { Review } from "@/types"
 import { format } from "date-fns"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export default function ReviewsPage() {
   const { toast } = useToast()
@@ -53,6 +54,28 @@ export default function ReviewsPage() {
   const loadReviews = async () => {
     try {
       setLoading(true)
+      
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Generate mock reviews
+        const mockReviews = Array.from({ length: 8 }, (_, i) => ({
+          id: `demo-review-${i + 1}`,
+          guest_name: ['John Smith', 'Sarah Johnson', 'Michael Williams', 'Priya Patel', 'Raj Kumar', 'Emma Davis', 'David Brown', 'Lisa Anderson'][i],
+          guest_email: `reviewer${i + 1}@example.com`,
+          rating: Math.floor(Math.random() * 3) + 3, // 3-5 stars
+          body: ['Great stay!', 'Excellent service', 'Very comfortable', 'Amazing experience', 'Highly recommended', 'Wonderful hotel', 'Perfect location', 'Will come again'][i],
+          room_type_id: `demo-room-type-${Math.floor(Math.random() * 3) + 1}`,
+          source: ['website', 'google', 'manual'][Math.floor(Math.random() * 3)] as 'website' | 'google' | 'manual',
+          status: ['visible', 'visible', 'visible', 'hidden'][Math.floor(Math.random() * 4)] as 'visible' | 'hidden',
+          is_featured: i < 2,
+          created_at: new Date(Date.now() - Math.random() * 90 * 24 * 60 * 60 * 1000).toISOString(),
+          updated_at: new Date().toISOString(),
+        }))
+        setReviews(mockReviews as Review[])
+        setLoading(false)
+        return
+      }
+      
       const supabase = createClient()
       
       let query = supabase

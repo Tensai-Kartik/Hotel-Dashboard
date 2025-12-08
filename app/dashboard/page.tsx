@@ -1,3 +1,4 @@
+import { Suspense } from "react"
 import { createClient } from "@/lib/supabase/server"
 import { DashboardStats } from "@/components/dashboard/dashboard-stats"
 import { BookingRequests } from "@/components/dashboard/booking-requests"
@@ -6,10 +7,49 @@ import { ReservationStats } from "@/components/dashboard/reservation-stats"
 import { CreateBookingButton } from "@/components/dashboard/create-booking-button"
 import { logError } from "@/lib/utils"
 import { format } from "date-fns"
+import { Skeleton } from "@/components/ui/skeleton"
 
 export default async function DashboardPage() {
   try {
     const supabase = await createClient()
+    
+    // Check if user has session (demo mode is handled client-side)
+    const { data: { session } } = await supabase.auth.getSession()
+    
+    // If no session, return default stats (client components will handle demo mode)
+    if (!session) {
+      return (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
+              <p className="text-muted-foreground">
+                Welcome back! Here's an overview of your hotel operations.
+              </p>
+            </div>
+            <CreateBookingButton />
+          </div>
+          <DashboardStats
+            availableRooms={0}
+            totalRooms={0}
+            todaysCheckIns={0}
+            todaysCheckOuts={0}
+            pendingBookings={0}
+          />
+          <div className="grid gap-6 md:grid-cols-2">
+            <Suspense fallback={<DashboardWidgetSkeleton />}>
+              <BookingRequests />
+            </Suspense>
+            <Suspense fallback={<DashboardWidgetSkeleton />}>
+              <RoomStatus />
+            </Suspense>
+          </div>
+          <Suspense fallback={<DashboardWidgetSkeleton />}>
+            <ReservationStats />
+          </Suspense>
+        </div>
+      )
+    }
     
     // Fetch today's date boundaries
     const today = new Date()
@@ -63,11 +103,17 @@ export default async function DashboardPage() {
         />
 
         <div className="grid gap-6 md:grid-cols-2">
-          <BookingRequests />
-          <RoomStatus />
+          <Suspense fallback={<DashboardWidgetSkeleton />}>
+            <BookingRequests />
+          </Suspense>
+          <Suspense fallback={<DashboardWidgetSkeleton />}>
+            <RoomStatus />
+          </Suspense>
         </div>
 
-        <ReservationStats />
+        <Suspense fallback={<DashboardWidgetSkeleton />}>
+          <ReservationStats />
+        </Suspense>
       </div>
     )
   } catch (error) {
@@ -83,5 +129,17 @@ export default async function DashboardPage() {
   }
 }
 
-
+function DashboardWidgetSkeleton() {
+  return (
+    <div className="rounded-lg border bg-card p-6">
+      <Skeleton className="h-6 w-48 mb-4" />
+      <Skeleton className="h-4 w-64 mb-6" />
+      <div className="space-y-3">
+        <Skeleton className="h-4 w-full" />
+        <Skeleton className="h-4 w-3/4" />
+        <Skeleton className="h-4 w-1/2" />
+      </div>
+    </div>
+  )
+}
 

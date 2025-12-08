@@ -29,6 +29,7 @@ import { EditStaffDialog } from "@/components/staff/edit-staff-dialog"
 import { DeleteStaffDialog } from "@/components/staff/delete-staff-dialog"
 import { AttendanceDialog } from "@/components/staff/attendance-dialog"
 import type { Staff } from "@/types"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export default function StaffPage() {
   const { toast } = useToast()
@@ -47,6 +48,26 @@ export default function StaffPage() {
   const loadStaff = async () => {
     try {
       setLoading(true)
+      
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Generate mock staff data
+        const mockStaff = Array.from({ length: 5 }, (_, i) => ({
+          id: `demo-staff-${i + 1}`,
+          full_name: ['John Manager', 'Sarah Receptionist', 'Mike Housekeeping', 'Priya Chef', 'Raj Security'][i],
+          email: `staff${i + 1}@sawantpalace.com`,
+          phone: `+91 98765${43210 + i}`,
+          role: ['Manager', 'Receptionist', 'Housekeeping', 'Chef', 'Security'][i],
+          department: ['Management', 'Front Desk', 'Housekeeping', 'Kitchen', 'Security'][i],
+          is_active: true,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        }))
+        setStaff(mockStaff as Staff[])
+        setLoading(false)
+        return
+      }
+      
       const supabase = createClient()
       
       let query = supabase

@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label"
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
+import { ImageUpload } from "@/components/ui/image-upload"
 import type { Staff } from "@/types"
 
 const staffSchema = z.object({
@@ -40,6 +41,7 @@ interface EditStaffDialogProps {
 export function EditStaffDialog({ staff, open, onOpenChange, onSuccess }: EditStaffDialogProps) {
   const { toast } = useToast()
   const [loading, setLoading] = useState(false)
+  const [imageUrl, setImageUrl] = useState<string | null>(staff.image_url || null)
 
   const form = useForm<StaffFormData>({
     resolver: zodResolver(staffSchema),
@@ -61,6 +63,7 @@ export function EditStaffDialog({ staff, open, onOpenChange, onSuccess }: EditSt
         role: staff.role || "",
         is_active: staff.is_active,
       })
+      setImageUrl(staff.image_url || null)
     }
   }, [open, staff, form])
 
@@ -76,6 +79,7 @@ export function EditStaffDialog({ staff, open, onOpenChange, onSuccess }: EditSt
           email: data.email || null,
           phone: data.phone || null,
           role: data.role,
+          image_url: imageUrl,
           is_active: data.is_active,
           updated_at: new Date().toISOString(),
         })
@@ -131,6 +135,13 @@ export function EditStaffDialog({ staff, open, onOpenChange, onSuccess }: EditSt
             />
             <Label htmlFor="is_active">Active</Label>
           </div>
+          <ImageUpload
+            value={imageUrl}
+            onChange={setImageUrl}
+            bucket="staff-images"
+            label="Profile Picture"
+            disabled={loading}
+          />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
               Cancel

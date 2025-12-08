@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useState } from "react"
+import React, { useState, useEffect } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { cn } from "@/lib/utils"
@@ -15,14 +15,19 @@ import {
   Star,
   DollarSign,
   Settings,
+  CreditCard,
+  Menu,
+  X,
 } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 const navItems = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/guests", label: "Guests", icon: Users },
   { href: "/staff", label: "Staff", icon: UserCog },
   { href: "/rooms", label: "Rooms", icon: Bed },
-  { href: "/reception", label: "Reception / Front Desk", icon: Calendar },
+  { href: "/reception", label: "Reception", icon: Calendar },
+  { href: "/payments", label: "Payments", icon: CreditCard },
   { href: "/service-requests", label: "Service Requests", icon: Wrench },
   { href: "/reports", label: "Reports", icon: BarChart3 },
   { href: "/reviews", label: "Reviews", icon: Star },
@@ -33,17 +38,97 @@ const navItems = [
 export function Sidebar() {
   const pathname = usePathname()
   const [isOpen, setIsOpen] = useState(true)
+  const [isMobile, setIsMobile] = useState(false)
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
 
+  useEffect(() => {
+    const checkMobile = () => {
+      setIsMobile(window.innerWidth < 768)
+      if (window.innerWidth >= 768) {
+        setIsMobileMenuOpen(false)
+      }
+    }
+    checkMobile()
+    window.addEventListener('resize', checkMobile)
+    return () => window.removeEventListener('resize', checkMobile)
+  }, [])
+
+  const toggleSidebar = () => {
+    if (isMobile) {
+      setIsMobileMenuOpen(!isMobileMenuOpen)
+    } else {
+      setIsOpen(!isOpen)
+    }
+  }
+
+  const closeMobileMenu = () => {
+    setIsMobileMenuOpen(false)
+  }
+
+  if (isMobile) {
+    return (
+      <>
+        {/* Mobile Header */}
+        <div className="fixed top-0 left-0 right-0 z-50 h-16 bg-card border-b flex items-center justify-between px-4 md:hidden">
+          <h1 className="font-bold text-lg">Sawant Palace</h1>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleSidebar}
+            aria-label="Toggle menu"
+          >
+            {isMobileMenuOpen ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
+          </Button>
+        </div>
+
+        {/* Mobile Sidebar Overlay */}
+        {isMobileMenuOpen && (
+          <>
+            <div
+              className="fixed inset-0 bg-black/50 z-40 md:hidden"
+              onClick={closeMobileMenu}
+            />
+            <aside className="fixed left-0 top-16 z-40 h-[calc(100vh-4rem)] w-64 bg-card border-r shadow-lg md:hidden">
+              <nav className="flex-1 space-y-1 p-4 overflow-y-auto">
+                {navItems.map((item) => {
+                  const Icon = item.icon
+                  const isActive = pathname === item.href
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={closeMobileMenu}
+                      className={cn(
+                        "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                        isActive
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+                      )}
+                    >
+                      <Icon className="h-5 w-5" />
+                      <span>{item.label}</span>
+                    </Link>
+                  )
+                })}
+              </nav>
+            </aside>
+          </>
+        )}
+      </>
+    )
+  }
+
+  // Desktop Sidebar
   return (
     <aside
       className={cn(
-        "fixed left-0 top-0 z-40 h-screen bg-card border-r transition-all duration-300",
+        "fixed left-0 top-0 z-40 h-screen bg-card border-r transition-all duration-300 hidden md:block",
         isOpen ? "w-64" : "w-20"
       )}
     >
       <div className="flex h-full flex-col">
-        <div className="flex h-16 items-center border-b px-6">
-          <h1 className={cn("font-bold text-lg", !isOpen && "hidden")}>
+        <div className="flex h-16 items-center justify-between border-b px-6">
+          <h1 className={cn("font-bold text-lg transition-opacity", !isOpen && "opacity-0 w-0 overflow-hidden")}>
             Sawant Palace
           </h1>
           {!isOpen && (
@@ -51,8 +136,17 @@ export function Sidebar() {
               SP
             </div>
           )}
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={toggleSidebar}
+            className="ml-auto"
+            aria-label="Toggle sidebar"
+          >
+            {isOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </Button>
         </div>
-        <nav className="flex-1 space-y-1 p-4">
+        <nav className="flex-1 space-y-1 p-4 overflow-y-auto">
           {navItems.map((item) => {
             const Icon = item.icon
             const isActive = pathname === item.href
@@ -66,9 +160,10 @@ export function Sidebar() {
                     ? "bg-primary text-primary-foreground"
                     : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                 )}
+                title={!isOpen ? item.label : undefined}
               >
-                <Icon className="h-5 w-5" />
-                {isOpen && <span>{item.label}</span>}
+                <Icon className="h-5 w-5 flex-shrink-0" />
+                {isOpen && <span className="truncate">{item.label}</span>}
               </Link>
             )
           })}

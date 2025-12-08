@@ -25,6 +25,7 @@ import {
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
+import { ImageUpload } from "@/components/ui/image-upload"
 
 const roomSchema = z.object({
   room_number: z.string().min(1, "Room number is required"),
@@ -45,6 +46,7 @@ export function AddRoomDialog({ open, onOpenChange, onSuccess }: AddRoomDialogPr
   const { toast } = useToast()
   const [loading, setLoading] = useState(false)
   const [roomTypes, setRoomTypes] = useState<any[]>([])
+  const [imageUrl, setImageUrl] = useState<string | null>(null)
 
   const form = useForm<RoomFormData>({
     resolver: zodResolver(roomSchema),
@@ -88,12 +90,14 @@ export function AddRoomDialog({ open, onOpenChange, onSuccess }: AddRoomDialogPr
           room_type_id: data.room_type_id,
           floor: data.floor || null,
           status: data.status,
+          image_url: imageUrl,
         })
 
       if (error) throw error
       onSuccess()
       onOpenChange(false)
       form.reset()
+      setImageUrl(null)
     } catch (error) {
       logError('ADD_ROOM_ERROR', error, { function: 'onSubmit', formData: data })
       toast({
@@ -157,6 +161,13 @@ export function AddRoomDialog({ open, onOpenChange, onSuccess }: AddRoomDialogPr
               </SelectContent>
             </Select>
           </div>
+          <ImageUpload
+            value={imageUrl}
+            onChange={setImageUrl}
+            bucket="room-images"
+            label="Room Image"
+            disabled={loading}
+          />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
               Cancel

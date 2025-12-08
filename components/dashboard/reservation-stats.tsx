@@ -7,6 +7,7 @@ import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContaine
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { format, subDays, subWeeks, subMonths } from "date-fns"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export function ReservationStats() {
   const [data, setData] = useState<any[]>([])
@@ -18,6 +19,45 @@ export function ReservationStats() {
 
   const loadStats = async () => {
     try {
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        const bookings = mockData.bookings.filter((b: any) => 
+          ['confirmed', 'checked_in', 'checked_out'].includes(b.status)
+        )
+        
+        // Group by period
+        const grouped = new Map<string, { revenue: number; bookings: number }>()
+        bookings.forEach((booking: any) => {
+          const date = new Date(booking.checkin)
+          let key: string
+          
+          if (period === 'day') {
+            key = format(date, 'MMM dd')
+          } else if (period === 'week') {
+            key = format(date, 'MMM dd') + ' - ' + format(new Date(date.getTime() + 6 * 24 * 60 * 60 * 1000), 'MMM dd')
+          } else {
+            key = format(date, 'MMM yyyy')
+          }
+          
+          const existing = grouped.get(key) || { revenue: 0, bookings: 0 }
+          grouped.set(key, {
+            revenue: existing.revenue + (booking.amount_paid || booking.amount_total || 0),
+            bookings: existing.bookings + 1,
+          })
+        })
+        
+        const chartData = Array.from(grouped.entries())
+          .map(([date, values]) => ({
+            date,
+            revenue: values.revenue,
+            bookings: values.bookings,
+          }))
+          .sort((a, b) => a.date.localeCompare(b.date))
+        
+        setData(chartData)
+        return
+      }
+
       const supabase = createClient()
       let startDate: Date
 
@@ -36,7 +76,7 @@ export function ReservationStats() {
       const { data: bookings, error } = await supabase
         .from('bookings')
         .select('checkin, checkout, amount_total, amount_paid')
-        .gte('checkin_date', format(startDate, 'yyyy-MM-dd'))
+        .gte('checkin', format(startDate, 'yyyy-MM-dd'))
         .in('status', ['confirmed', 'checked_in', 'checked_out'])
 
       if (error) throw error
@@ -101,7 +141,7 @@ export function ReservationStats() {
                   <YAxis />
                   <Tooltip
                     formatter={(value: number) => [
-                      `$${value.toLocaleString()}`,
+                      `₹${value.toLocaleString('en-IN')}`,
                       'Revenue'
                     ]}
                   />

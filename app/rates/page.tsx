@@ -26,6 +26,7 @@ import { AddRateDialog } from "@/components/rates/add-rate-dialog"
 import { EditRateDialog } from "@/components/rates/edit-rate-dialog"
 import { DeleteRateDialog } from "@/components/rates/delete-rate-dialog"
 import type { Rate } from "@/types"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export default function RatesPage() {
   const { toast } = useToast()
@@ -42,6 +43,28 @@ export default function RatesPage() {
   const loadRates = async () => {
     try {
       setLoading(true)
+      
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Generate mock rates
+        const mockRates = mockData.roomTypes.map((rt: any, i: number) => ({
+          id: `demo-rate-${i + 1}`,
+          name: `${rt.name} Rate`,
+          rate_type: 'room' as const,
+          room_type_id: rt.id,
+          price: rt.base_price,
+          currency: 'INR',
+          is_active: true,
+          description: `Standard rate for ${rt.name}`,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+          room_type: rt,
+        }))
+        setRates(mockRates as Rate[])
+        setLoading(false)
+        return
+      }
+      
       const supabase = createClient()
       
       const { data, error } = await supabase

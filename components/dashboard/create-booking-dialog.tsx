@@ -27,7 +27,10 @@ import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
 import { appendBookingToSheets } from "@/lib/sheets"
 import { logError } from "@/lib/utils"
+import { calculatePricing } from "@/lib/pricing"
 import { format } from "date-fns"
+import { formatCurrency } from "@/lib/pricing"
+import type { RoomType } from "@/types"
 
 const bookingSchema = z.object({
   firstName: z.string().min(1, "First name is required"),
@@ -69,10 +72,19 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
     if (open) {
       const loadRoomTypes = async () => {
         try {
+          const { isDemoMode, generateMockData } = await import('@/lib/demo-mode')
+          
+          if (isDemoMode()) {
+            const mockData = generateMockData()
+            setRoomTypes(mockData.roomTypes)
+            return
+          }
+
           const supabase = createClient()
           const { data, error } = await supabase
             .from('room_types')
             .select('*')
+            .eq('is_active', true)
             .order('name')
 
           if (error) throw error
@@ -88,6 +100,20 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
   const onSubmit = async (data: BookingFormData) => {
     try {
       setLoading(true)
+      
+      // Check demo mode
+      const { isDemoMode } = await import('@/lib/demo-mode')
+      if (isDemoMode()) {
+        toast({
+          title: "Demo Mode",
+          description: "Booking created (demo mode - not saved)",
+        })
+        onOpenChange(false)
+        form.reset()
+        router.refresh()
+        return
+      }
+      
       const supabase = createClient()
 
       // Create or get guest
@@ -128,15 +154,43 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
           .maybeSingle()
 
         if (guestError) throw guestError
+        if (!newGuest) {
+          throw new Error('Failed to create guest')
+        }
         guestId = newGuest.id
       }
 
-      // Get room type price
-      const roomType = roomTypes.find(rt => rt.id === data.roomTypeId)
-      const nights = Math.ceil(
-        (new Date(data.checkoutDate).getTime() - new Date(data.checkinDate).getTime()) / (1000 * 60 * 60 * 24)
-      )
-      const amountTotal = (roomType?.base_price || 0) * data.numberOfRooms * nights
+      // Get room type and calculate pricing
+      const roomType = roomTypes.find(rt => rt.id === data.roomTypeId) as RoomType | undefined
+      if (!roomType) {
+        throw new Error('Room type not found. Please select a valid room type.')
+      }
+      
+      if (!roomType.base_price || roomType.base_price <= 0) {
+        throw new Error('Invalid room type price. Please contact administrator.')
+      }
+
+      // Validate dates
+      const checkinDate = new Date(data.checkinDate)
+      const checkoutDate = new Date(data.checkoutDate)
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+      
+      if (checkinDate < today) {
+        throw new Error('Check-in date cannot be in the past')
+      }
+      
+      if (checkoutDate <= checkinDate) {
+        throw new Error('Check-out date must be after check-in date')
+      }
+      
+      const pricing = calculatePricing({
+        checkin: data.checkinDate,
+        checkout: data.checkoutDate,
+        roomType,
+        numberOfRooms: data.numberOfRooms,
+        numberOfGuests: 1, // Default, can be added to form later
+      })
 
       // Create booking
       const { data: booking, error: bookingError } = await supabase
@@ -147,8 +201,13 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
           checkin: data.checkinDate,
           checkout: data.checkoutDate,
           number_of_rooms: data.numberOfRooms,
+          number_of_guests: 1, // Default
           status: 'confirmed',
-          amount_total: amountTotal,
+          base_rate: pricing.baseRate,
+          extra_services: pricing.extraServices,
+          taxes: pricing.taxes,
+          discount: pricing.discount,
+          amount_total: pricing.total,
           amount_paid: 0,
           source: data.source || 'manual',
           extra_request: data.extraRequest,
@@ -158,23 +217,28 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
 
       if (bookingError) throw bookingError
 
-      // Append to Google Sheets
-      await appendBookingToSheets({
-        Date: new Date().toLocaleDateString(),
-        'Last name': data.lastName,
-        'Phone Number': data.phone,
-        Time: new Date().toLocaleTimeString(),
-        Checkout: data.checkoutDate,
-        Email: data.email,
-        'First Name': data.firstName,
-        'Room Type': roomType?.name || '',
-        Rooms: data.numberOfRooms.toString(),
-        Address: data.address || '',
-        'Any extra request': data.extraRequest || '',
-        Checkin: data.checkinDate,
-        'How did you hear about us?': data.source || 'manual',
-        Status: 'confirmed',
-      })
+      // Append to Google Sheets (optional - don't fail if this errors)
+      try {
+        await appendBookingToSheets({
+          Date: new Date().toLocaleDateString(),
+          'Last name': data.lastName,
+          'Phone Number': data.phone,
+          Time: new Date().toLocaleTimeString(),
+          Checkout: data.checkoutDate,
+          Email: data.email,
+          'First Name': data.firstName,
+          'Room Type': roomType?.name || '',
+          Rooms: data.numberOfRooms.toString(),
+          Address: data.address || '',
+          'Any extra request': data.extraRequest || '',
+          Checkin: data.checkinDate,
+          'How did you hear about us?': data.source || 'manual',
+          Status: 'confirmed',
+        })
+      } catch (sheetsError) {
+        // Log but don't fail the booking creation
+        logError('CREATE_BOOKING_SHEETS_ERROR', sheetsError, { function: 'onSubmit', bookingId: booking?.id })
+      }
 
       toast({
         title: "Success",
@@ -285,9 +349,9 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
                   <SelectValue placeholder="Select room type" />
                 </SelectTrigger>
                 <SelectContent>
-                  {roomTypes.map((rt) => (
+                  {roomTypes.filter(rt => rt.is_active !== false).map((rt) => (
                     <SelectItem key={rt.id} value={rt.id}>
-                      {rt.name} - ${rt.base_price}/day
+                      {rt.name} - {formatCurrency(rt.base_price)}/day
                     </SelectItem>
                   ))}
                 </SelectContent>

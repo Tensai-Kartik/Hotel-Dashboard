@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server"
 import { google } from "googleapis"
 import { createClient } from "@/lib/supabase/server"
+import { logError } from "@/lib/utils"
 
 // Important: googleapis needs node runtime
 export const runtime = "nodejs"
@@ -60,7 +61,7 @@ export async function GET() {
           .single()
 
         if (guestError || !guest) {
-          console.error("GUEST_UPSERT_ERROR", guestError)
+          logError("GUEST_UPSERT_ERROR", guestError, { rowIndex: rows.indexOf(row) })
           continue // skip this row
         }
 
@@ -79,7 +80,7 @@ export async function GET() {
             .maybeSingle()
 
           if (roomTypeError) {
-            console.error("ROOM_TYPE_LOOKUP_ERROR", roomTypeError)
+            logError("ROOM_TYPE_LOOKUP_ERROR", roomTypeError, { roomTypeName: row[8] })
           } else if (roomType) {
             roomTypeId = roomType.id
           }
@@ -87,27 +88,24 @@ export async function GET() {
 
         // ---- 2.3 Booking data (matches your bookings columns) ----
         const bookingData = {
-          Date: row[0] || new Date().toISOString(), // Date
-          no_of_people_child: parseInt(row[1] || "0", 10),
-          no_of_people_adult: parseInt(row[2] || "1", 10),
-          email: row[3] || "",
-          time: row[4] || "",
-          any_extra_request: row[5] || "",
-          no_of_rooms: parseInt(row[6] || "1", 10),
-          message_to_us: row[7] || "",
-          room_type: row[8] || "",
+          guest_id: guest.id,
+          room_type_id: roomTypeId || null, // Use resolved room type ID
           checkin: row[9] || null,
           checkout: row[10] || null,
-          phone: row[11] || "",
-          address: row[12] || "",
-          how_did_you_hear_about_us: row[13] || "",
-          first_name: row[14] || "",
-          last_name: row[15] || "",
-          guest_id: guest.id,
+          number_of_rooms: parseInt(row[6] || "1", 10),
+          number_of_guests: parseInt(row[2] || "1", 10) + parseInt(row[1] || "0", 10), // adults + children
+          status: 'pending', // Default to pending for synced bookings
+          base_rate: 0, // Will be calculated later
+          extra_services: 0,
+          taxes: 0,
+          discount: 0,
+          amount_total: 0, // Will be calculated later
+          amount_paid: 0,
+          source: row[13] || 'google_sheets', // how_did_you_hear_about_us
+          extra_request: row[5] || null, // any_extra_request
+          special_requests: row[7] || null, // message_to_us
+          sheets_row_id: String(rows.indexOf(row) + 2), // Row number in sheet (1-indexed, +1 for header)
           created_at: new Date().toISOString(),
-          // extra fields you might use later:
-          // status: "pending",
-          // room_type_id: roomTypeId,
         }
 
         const { error: bookingError } = await supabase
@@ -115,11 +113,11 @@ export async function GET() {
           .insert(bookingData)
 
         if (bookingError) {
-          console.error("BOOKING_INSERT_ERROR", bookingError)
+          logError("BOOKING_INSERT_ERROR", bookingError, { rowIndex: rows.indexOf(row), guestId: guest.id })
           continue // skip this row but keep syncing
         }
       } catch (rowError) {
-        console.error("ROW_PROCESS_ERROR", rowError)
+        logError("ROW_PROCESS_ERROR", rowError, { rowIndex: rows.indexOf(row) })
         // continue with next row
         continue
       }
@@ -127,7 +125,7 @@ export async function GET() {
 
     return NextResponse.json({ message: "Sync completed successfully" })
   } catch (error: any) {
-    console.error("Error syncing data:", error)
+    logError("SYNC_SHEETS_ERROR", error, { function: "GET /api/bookings/sync-sheets" })
     return NextResponse.json(
       { error: "Failed to sync data", details: error?.message ?? String(error) },
       { status: 500 },

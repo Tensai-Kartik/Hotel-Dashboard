@@ -34,6 +34,7 @@ import { AddRoomDialog } from "@/components/rooms/add-room-dialog"
 import { EditRoomDialog } from "@/components/rooms/edit-room-dialog"
 import { DeleteRoomDialog } from "@/components/rooms/delete-room-dialog"
 import type { Room } from "@/types"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export default function RoomsPage() {
   const { toast } = useToast()
@@ -54,10 +55,17 @@ export default function RoomsPage() {
 
   const loadRoomTypes = async () => {
     try {
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        setRoomTypes(mockData.roomTypes)
+        return
+      }
+
       const supabase = createClient()
       const { data, error } = await supabase
         .from('room_types')
         .select('*')
+        .eq('is_active', true)
         .order('name')
 
       if (error) throw error
@@ -70,6 +78,14 @@ export default function RoomsPage() {
   const loadRooms = async () => {
     try {
       setLoading(true)
+      
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        setRooms(mockData.rooms as Room[])
+        setLoading(false)
+        return
+      }
+      
       const supabase = createClient()
       
       let query = supabase
@@ -226,7 +242,7 @@ export default function RoomsPage() {
                       </TableCell>
                       <TableCell>
                         <span className="text-sm font-medium">
-                          ${(room.room_type as any)?.base_price || 0}/day
+                          ₹{(room.room_type as any)?.base_price || 0}/day
                         </span>
                       </TableCell>
                       <TableCell>

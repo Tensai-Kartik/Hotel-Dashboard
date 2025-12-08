@@ -12,6 +12,7 @@ import { BookingDetailDialog } from "@/components/reception/booking-detail-dialo
 import { format, addDays, startOfWeek, endOfWeek, eachDayOfInterval, isSameDay, parseISO } from "date-fns"
 import { ChevronLeft, ChevronRight, Search } from "lucide-react"
 import type { Booking } from "@/types"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export default function ReceptionPage() {
   const { toast } = useToast()
@@ -28,6 +29,26 @@ export default function ReceptionPage() {
   const loadBookings = async () => {
     try {
       setLoading(true)
+      
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Filter bookings for the selected week
+        const weekStart = startOfWeek(selectedDate)
+        const weekEnd = endOfWeek(selectedDate)
+        const weekBookings = mockData.bookings.filter((booking: any) => {
+          const checkin = new Date(booking.checkin)
+          const checkout = new Date(booking.checkout)
+          return (
+            (checkin >= weekStart && checkin <= weekEnd) ||
+            (checkout >= weekStart && checkout <= weekEnd) ||
+            (checkin <= weekStart && checkout >= weekEnd)
+          ) && ['confirmed', 'checked_in', 'checked_out'].includes(booking.status)
+        })
+        setBookings(weekBookings as Booking[])
+        setLoading(false)
+        return
+      }
+      
       const supabase = createClient()
       
       // Get bookings for the week

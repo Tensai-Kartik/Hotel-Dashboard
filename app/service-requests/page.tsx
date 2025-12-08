@@ -34,6 +34,7 @@ import { AddServiceRequestDialog } from "@/components/service-requests/add-servi
 import { EditServiceRequestDialog } from "@/components/service-requests/edit-service-request-dialog"
 import type { ServiceRequest } from "@/types"
 import { format } from "date-fns"
+import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 
 export default function ServiceRequestsPage() {
   const { toast } = useToast()
@@ -52,6 +53,26 @@ export default function ServiceRequestsPage() {
   const loadRequests = async () => {
     try {
       setLoading(true)
+      
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Generate mock service requests
+        const mockRequests = Array.from({ length: 6 }, (_, i) => ({
+          id: `demo-request-${i + 1}`,
+          booking_id: `demo-booking-${i + 1}`,
+          room_id: `demo-room-${i + 1}`,
+          title: ['Room cleaning needed', 'Extra towels', 'WiFi issue', 'Room service', 'Late checkout', 'Maintenance'][i],
+          description: ['Please clean the room', 'Need extra towels', 'WiFi not working', 'Order food', 'Request late checkout', 'AC not working'][i],
+          priority: ['high', 'medium', 'urgent', 'low', 'medium', 'high'][i] as 'low' | 'medium' | 'high' | 'urgent',
+          status: ['open', 'in_progress', 'completed', 'open', 'completed', 'open'][i] as 'open' | 'in_progress' | 'completed',
+          created_at: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
+          updated_at: new Date().toISOString(),
+        }))
+        setRequests(mockRequests as ServiceRequest[])
+        setLoading(false)
+        return
+      }
+      
       const supabase = createClient()
       
       let query = supabase

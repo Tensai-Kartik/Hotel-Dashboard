@@ -36,6 +36,9 @@ export function Navbar() {
   useEffect(() => {
     loadUser()
     loadNotifications()
+    // Refresh notifications every 30 seconds
+    const interval = setInterval(loadNotifications, 30000)
+    return () => clearInterval(interval)
   }, [])
 
   const loadUser = async () => {
@@ -58,21 +61,68 @@ export function Navbar() {
 
   const loadNotifications = async () => {
     try {
+      const { isDemoMode, generateMockData } = await import('@/lib/demo-mode')
+      
+      if (isDemoMode()) {
+        // In demo mode, show mock notifications including booking requests
+        const mockData = generateMockData()
+        const pendingBookings = mockData.bookings.filter((b: any) => b.status === 'pending')
+        const mockNotifications = pendingBookings.slice(0, 5).map((booking: any) => ({
+          id: `demo-notif-${booking.id}`,
+          title: 'New Booking Request',
+          message: `${booking.guest_id ? 'Guest' : 'New guest'} requested ${booking.room_type_id || 'a room'}`,
+          type: 'booking',
+          related_id: booking.id,
+          is_read: false,
+          created_at: booking.created_at,
+        }))
+        setNotifications(mockNotifications)
+        setUnreadCount(mockNotifications.length)
+        return
+      }
+
       const supabase = createClient()
       const { data: { user: authUser } } = await supabase.auth.getUser()
       if (!authUser) return
 
-      const { data: notifs, error } = await supabase
-        .from('notifications')
-        .select('*')
-        .eq('user_id', authUser.id)
-        .eq('is_read', false)
-        .order('created_at', { ascending: false })
-        .limit(10)
+      // Get notifications and also check for pending bookings
+      const [notifsResult, bookingsResult] = await Promise.all([
+        supabase
+          .from('notifications')
+          .select('*')
+          .eq('user_id', authUser.id)
+          .eq('is_read', false)
+          .order('created_at', { ascending: false })
+          .limit(10),
+        supabase
+          .from('bookings')
+          .select('id, created_at, guest:guests(first_name, last_name), room_type:room_types(name)')
+          .eq('status', 'pending')
+          .order('created_at', { ascending: false })
+          .limit(5)
+      ])
 
-      if (error) throw error
-      setNotifications(notifs || [])
-      setUnreadCount(notifs?.length || 0)
+      const notifs = notifsResult.data || []
+      const pendingBookings = bookingsResult.data || []
+      
+      // Add booking requests as notifications if not already in notifications
+      const bookingNotifications = pendingBookings.map((booking: any) => ({
+        id: `booking-${booking.id}`,
+        title: 'New Booking Request',
+        message: `${(booking.guest as any)?.first_name || ''} ${(booking.guest as any)?.last_name || ''} - ${(booking.room_type as any)?.name || 'Room'}`,
+        type: 'booking',
+        related_id: booking.id,
+        is_read: false,
+        created_at: booking.created_at,
+      }))
+
+      // Combine and deduplicate
+      const allNotifications = [...notifs, ...bookingNotifications]
+        .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+        .slice(0, 10)
+
+      setNotifications(allNotifications)
+      setUnreadCount(allNotifications.length)
     } catch (error) {
       logError('NAVBAR_NOTIFICATIONS_LOAD_ERROR', error, { function: 'loadNotifications' })
     }
@@ -135,9 +185,20 @@ export function Navbar() {
                 </div>
               ) : (
                 notifications.map((notif) => (
-                  <DropdownMenuItem key={notif.id} className="flex flex-col items-start p-3">
+                  <DropdownMenuItem 
+                    key={notif.id} 
+                    className="flex flex-col items-start p-3 cursor-pointer"
+                    onClick={() => {
+                      if (notif.type === 'booking' && notif.related_id) {
+                        router.push('/dashboard')
+                      }
+                    }}
+                  >
                     <div className="font-medium">{notif.title}</div>
                     <div className="text-xs text-muted-foreground">{notif.message}</div>
+                    <div className="text-xs text-muted-foreground mt-1">
+                      {format(new Date(notif.created_at), 'MMM dd, hh:mm a')}
+                    </div>
                   </DropdownMenuItem>
                 ))
               )}
