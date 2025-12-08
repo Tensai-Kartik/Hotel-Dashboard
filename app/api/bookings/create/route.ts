@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { appendBookingToSheet } from '@/lib/sheets'
+import { appendBookingToSheets } from '@/lib/sheets'
 import { logError } from '@/lib/utils'
 
 export const runtime = 'nodejs' // important: ensure Node runtime (not edge)
