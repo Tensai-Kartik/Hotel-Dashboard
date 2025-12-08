@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { appendBookingToSheet } from '@/lib/sheets'
+import { appendBookingToSheets } from '@/lib/sheets'
 import { logError } from '@/lib/utils'
 
 export const runtime = 'nodejs' // important: ensure Node runtime (not edge)
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
       body.last_name || ''  // last_name
     ]
 
-    await appendBookingToSheet(row)
+    await appendBookingToSheets(row)
 
     return NextResponse.json({ ok: true })
   } catch (error) {
