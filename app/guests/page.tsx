@@ -6,6 +6,7 @@ import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { SyncButton } from "@/components/SyncButton"
 import { Input } from "@/components/ui/input"
 import {
   Table,
@@ -65,61 +66,64 @@ export default function GuestsPage() {
     }
   }
 
-  const loadGuests = async () => {
-    try {
-      setLoading(true)
-      const supabase = createClient()
-      
-      let query = supabase
-        .from('guests')
-        .select(`
-          *,
-          bookings:bookings(
-            id,
-            room_type_id,
-            checkin_date,
-            checkout_date,
-            number_of_rooms,
-            amount_total,
-            amount_paid,
-            status,
-            extra_request,
-            source,
-            room_type:room_types(name)
-          )
-        `)
-        .order('created_at', { ascending: false })
+const loadGuests = async () => {
+  try {
+    setLoading(true)
+    const supabase = createClient()
 
-      // Apply search filter
-      if (searchQuery) {
-        query = query.or(`first_name.ilike.%${searchQuery}%,last_name.ilike.%${searchQuery}%,email.ilike.%${searchQuery}%,phone.ilike.%${searchQuery}%`)
-      }
+    // 1) Load all guests
+    const { data: guests, error: guestsError } = await supabase
+      .from('guests')
+      .select('*')
+      .order('created_at', { ascending: false })
 
-      const { data, error } = await query
+    if (guestsError) throw guestsError
 
-      if (error) throw error
-
-      // Filter by room type if needed
-      let filteredData = data || []
-      if (roomTypeFilter !== "all") {
-        filteredData = filteredData.filter((guest: any) => {
-          const bookings = guest.bookings || []
-          return bookings.some((b: any) => b.room_type_id === roomTypeFilter)
-        })
-      }
-
-      setGuests(filteredData)
-    } catch (error) {
-      logError('GUESTS_LOAD_ERROR', error, { function: 'loadGuests' })
-      toast({
-        title: "Error",
-        description: "Failed to load guests. Please refresh the page.",
-        variant: "destructive",
-      })
-    } finally {
-      setLoading(false)
+    if (!guests?.length) {
+      setGuests([])
+      return
     }
+
+    // 2) Get all guest IDs
+    const guestIds = guests.map(guest => guest.id)
+
+    // 3) Load all bookings for these guests
+    const { data: bookings, error: bookingsError } = await supabase
+      .from('bookings')
+      .select('*')
+      .in('guest_id', guestIds)
+
+    if (bookingsError) throw bookingsError
+
+    // 4) Combine the data
+    const guestsWithBookings = guests.map(guest => ({
+      ...guest,
+      bookings: bookings?.filter(booking => booking.guest_id === guest.id) || []
+    }))
+
+    // 5) Filter by room type if needed
+    let filteredData = guestsWithBookings
+    if (roomTypeFilter !== "all") {
+      filteredData = filteredData.filter(guest => 
+        guest.bookings?.some(booking => 
+          booking.room_type_id === roomTypeFilter
+        )
+      )
+    }
+
+    setGuests(filteredData)
+
+  } catch (error) {
+    console.error('Error loading guests:', error)
+    toast({
+      title: "Error",
+      description: "Failed to load guests. Please try again.",
+      variant: "destructive",
+    })
+  } finally {
+    setLoading(false)
   }
+}
 
   useEffect(() => {
     const timeoutId = setTimeout(() => {
@@ -175,13 +179,9 @@ export default function GuestsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Guests</h1>
-          <p className="text-muted-foreground">
-            Manage guest information and booking history
-          </p>
-        </div>
+      <div className="flex justify-between items-center mb-4">
+        <h1 className="text-2xl font-bold">Guests</h1>
+        <SyncButton />  
       </div>
 
       <Card>
