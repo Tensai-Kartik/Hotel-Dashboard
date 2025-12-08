@@ -16,8 +16,8 @@ export interface Booking {
   guest_id: string
   room_id?: string
   room_type_id: string
-  checkin_date: string
-  checkout_date: string
+  checkin: string
+  checkout: string
   number_of_rooms: number
   status: BookingStatus
   amount_total: number
@@ -42,7 +42,7 @@ export interface Guest {
   address?: string
   total_stays: number
   total_spent: number
-  last_checkin_date?: string
+  last_checkin?: string
   avatar_url?: string
   created_at: string
   updated_at: string

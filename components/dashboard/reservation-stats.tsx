@@ -35,7 +35,7 @@ export function ReservationStats() {
 
       const { data: bookings, error } = await supabase
         .from('bookings')
-        .select('checkin_date, checkout_date, amount_total, amount_paid')
+        .select('checkin, checkout, amount_total, amount_paid')
         .gte('checkin_date', format(startDate, 'yyyy-MM-dd'))
         .in('status', ['confirmed', 'checked_in', 'checked_out'])
 
@@ -45,7 +45,7 @@ export function ReservationStats() {
       const grouped = new Map<string, { revenue: number; bookings: number }>()
 
       bookings?.forEach((booking) => {
-        const date = new Date(booking.checkin_date)
+        const date = new Date(booking.checkin)
         let key: string
 
         if (period === 'day') {

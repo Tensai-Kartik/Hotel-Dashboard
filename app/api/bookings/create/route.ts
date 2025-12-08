@@ -8,25 +8,28 @@ export async function POST(req: Request) {
   try {
     const body = await req.json()
 
-    // Build an object, not an array
-    // Make sure these keys match what you use inside appendBookingToSheets
+    // Build an object (Record<string, string>) that matches what appendBookingToSheets expects
     const bookingData: Record<string, string> = {
-      Date: new Date().toISOString(),
-      no_of_people_child: String(body.no_of_people_child ?? ''),
+      // Keys used by appendBookingToSheets
+      Date: new Date().toISOString(),                                   // Date
+      'Last name': body.last_name ?? '',                                // Last name
+      'Phone Number': body.phone ?? '',                                 // Phone Number
+      Time: body.time ?? '',                                            // Time
+      Checkout: body.checkout ?? '',                                    // Checkout
+      Email: body.email ?? '',                                          // Email
+      'First Name': body.first_name ?? '',                              // First Name
+      'Room Type': body.room_type ?? '',                                // Room Type
+      Rooms: String(body.no_of_rooms ?? '1'),                           // Rooms
+      Address: body.address ?? '',                                      // Address
+      'Any extra request': body.any_extra_request ?? '',                // Any extra request
+      Checkin: body.checkin ?? '',                                      // Checkin
+      'How did you hear about us?': body.how_did_you_hear_about_us ?? '', // How did you hear
+      Status: body.status ?? 'pending',                                 // internal status
+
+      // Extra fields you may want later (Sheets function will just ignore these)
+      no_of_people_child: String(body.no_of_people_child ?? ''),        // extra meta
       no_of_people_adult: String(body.no_of_people_adult ?? ''),
-      email: body.email ?? '',
-      time: body.time ?? '',
-      any_extra_request: body.any_extra_request ?? '',
-      no_of_rooms: String(body.no_of_rooms ?? ''),
       message_to_us: body.message_to_us ?? '',
-      room_type: body.room_type ?? '',
-      checkin: body.checkin ?? '',
-      checkout: body.checkout ?? '',
-      phone: body.phone ?? '',
-      address: body.address ?? '',
-      how_did_you_hear_about_us: body.how_did_you_hear_about_us ?? '',
-      first_name: body.first_name ?? '',
-      last_name: body.last_name ?? '',
     }
 
     await appendBookingToSheets(bookingData)

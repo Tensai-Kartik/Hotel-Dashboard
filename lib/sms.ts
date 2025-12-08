@@ -46,9 +46,9 @@ export async function sendBookingStatusSMS(
     }
 
     const statusMessages: Record<string, string> = {
-      confirmed: `Hi ${recipientName}, your booking at Sawant Palace is confirmed! Check-in: ${new Date(booking.checkin_date).toLocaleDateString()}, Check-out: ${new Date(booking.checkout_date).toLocaleDateString()}. We look forward to welcoming you!`,
+      confirmed: `Hi ${recipientName}, your booking at Sawant Palace is confirmed! Check-in: ${new Date(booking.checkin).toLocaleDateString()}, Check-out: ${new Date(booking.checkout).toLocaleDateString()}. We look forward to welcoming you!`,
       rejected: `Hi ${recipientName}, we're sorry but we cannot confirm your booking at Sawant Palace at this time. Please contact us for alternatives. Thank you.`,
-      cancelled: `Hi ${recipientName}, your booking at Sawant Palace has been cancelled. Check-in: ${new Date(booking.checkin_date).toLocaleDateString()}. If you need assistance, please contact us.`,
+      cancelled: `Hi ${recipientName}, your booking at Sawant Palace has been cancelled. Check-in: ${new Date(booking.checkin).toLocaleDateString()}. If you need assistance, please contact us.`,
     }
 
     const message = statusMessages[status] || statusMessages.confirmed

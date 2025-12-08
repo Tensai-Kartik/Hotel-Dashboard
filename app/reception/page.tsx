@@ -42,10 +42,10 @@ export default function ReceptionPage() {
           room:rooms(*),
           room_type:room_types(*)
         `)
-        .gte('checkin_date', format(weekStart, 'yyyy-MM-dd'))
-        .lte('checkout_date', format(weekEnd, 'yyyy-MM-dd'))
+        .gte('checkin', format(weekStart, 'yyyy-MM-dd'))
+        .lte('checkout', format(weekEnd, 'yyyy-MM-dd'))
         .in('status', ['confirmed', 'checked_in', 'checked_out'])
-        .order('checkin_date', { ascending: true })
+        .order('checkin', { ascending: true })
 
       if (error) throw error
 
@@ -92,8 +92,8 @@ export default function ReceptionPage() {
 
   const getBookingsForDate = (date: Date) => {
     return bookings.filter((booking) => {
-      const checkin = parseISO(booking.checkin_date)
-      const checkout = parseISO(booking.checkout_date)
+      const checkin = parseISO(booking.checkin)
+      const checkout = parseISO(booking.checkout)
       return (
         (checkin <= date && checkout >= date) ||
         isSameDay(checkin, date) ||
@@ -218,8 +218,9 @@ export default function ReceptionPage() {
                           <div className="font-medium text-sm">{roomNumber}</div>
                           {weekDays.map((day) => {
                             const dayBookings = roomBookings.filter((booking) => {
-                              const checkin = parseISO(booking.checkin_date)
-                              const checkout = parseISO(booking.checkout_date)
+                              if (!booking.checkin || !booking.checkout) return false
+                              const checkin = parseISO(booking.checkin)
+                              const checkout = parseISO(booking.checkout)
                               return checkin <= day && checkout >= day
                             })
 

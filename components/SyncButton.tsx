@@ -1,4 +1,3 @@
-// components/SyncButton.tsx
 'use client'
 
 import { Button } from "@/components/ui/button"
@@ -26,11 +25,18 @@ export function SyncButton() {
         description: result.message || "Data synced successfully",
       })
 
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Sync error:', error)
+
+      // 🔥 minimal required fix
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Failed to sync data. Please try again."
+
       toast({
         title: "Error",
-        description: error.message || "Failed to sync data. Please try again.",
+        description: message,
         variant: "destructive",
       })
     } finally {

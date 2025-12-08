@@ -24,6 +24,14 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
+type BookingStatus =
+  | "confirmed"
+  | "rejected"
+  | "pending"
+  | "checked_in"
+  | "checked_out"
+  | "cancelled"
+
 interface BookingDetailDialogProps {
   booking: Booking
   open: boolean
@@ -39,9 +47,9 @@ export function BookingDetailDialog({
 }: BookingDetailDialogProps) {
   const { toast } = useToast()
   const [loading, setLoading] = useState(false)
-  const [status, setStatus] = useState(booking.status)
+  const [status, setStatus] = useState<BookingStatus>(booking.status as BookingStatus)
 
-  const handleStatusChange = async (newStatus: string) => {
+  const handleStatusChange = async (newStatus: BookingStatus) => {
     try {
       setLoading(true)
       const supabase = createClient()
@@ -49,7 +57,7 @@ export function BookingDetailDialog({
       const { error } = await supabase
         .from('bookings')
         .update({
-          status: newStatus as any,
+          status: newStatus,
           updated_at: new Date().toISOString(),
         })
         .eq('id', booking.id)
@@ -130,13 +138,13 @@ export function BookingDetailDialog({
               <div>
                 <span className="text-muted-foreground">Check-in:</span>
                 <div className="font-medium">
-                  {format(new Date(booking.checkin_date), 'PPP')}
+                  {format(new Date(booking.checkin), 'PPP')}
                 </div>
               </div>
               <div>
                 <span className="text-muted-foreground">Check-out:</span>
                 <div className="font-medium">
-                  {format(new Date(booking.checkout_date), 'PPP')}
+                  {format(new Date(booking.checkout), 'PPP')}
                 </div>
               </div>
               <div>
@@ -182,7 +190,11 @@ export function BookingDetailDialog({
           <div>
             <h3 className="font-semibold mb-2">Actions</h3>
             <div className="flex gap-2">
-              <Select value={status} onValueChange={handleStatusChange} disabled={loading}>
+              <Select
+                value={status}
+                onValueChange={(value) => handleStatusChange(value as BookingStatus)}
+                disabled={loading}
+              >
                 <SelectTrigger className="w-[200px]">
                   <SelectValue placeholder="Change status" />
                 </SelectTrigger>
@@ -206,4 +218,3 @@ export function BookingDetailDialog({
     </Dialog>
   )
 }
-

@@ -45,8 +45,8 @@ export async function sendBookingStatusEmail(
 We are delighted to confirm your booking at Sawant Palace!
 
 Booking Details:
-- Check-in: ${new Date(booking.checkin_date).toLocaleDateString()}
-- Check-out: ${new Date(booking.checkout_date).toLocaleDateString()}
+- Check-in: ${new Date(booking.checkin).toLocaleDateString()}
+- Check-out: ${new Date(booking.checkout).toLocaleDateString()}
 - Room Type: ${booking.room_type?.name || 'N/A'}
 - Number of Rooms: ${booking.number_of_rooms}
 ${booking.extra_request ? `- Special Request: ${booking.extra_request}` : ''}
@@ -80,8 +80,8 @@ Sawant Palace Team`,
 Your booking has been cancelled as requested.
 
 Booking Details:
-- Check-in: ${new Date(booking.checkin_date).toLocaleDateString()}
-- Check-out: ${new Date(booking.checkout_date).toLocaleDateString()}
+- Check-in: ${new Date(booking.checkin).toLocaleDateString()}
+- Check-out: ${new Date(booking.checkout).toLocaleDateString()}
 
 If you have any questions about your cancellation or would like to book again in the future, please contact us.
 

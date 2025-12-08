@@ -23,12 +23,12 @@ export default async function DashboardPage() {
       supabase
         .from('bookings')
         .select('id')
-        .eq('checkin_date', format(today, 'yyyy-MM-dd'))
+        .eq('checkin', format(today, 'yyyy-MM-dd'))
         .in('status', ['confirmed', 'checked_in']),
       supabase
         .from('bookings')
         .select('id')
-        .eq('checkout_date', format(today, 'yyyy-MM-dd'))
+        .eq('checkout', format(today, 'yyyy-MM-dd'))
         .in('status', ['checked_in']),
       supabase
         .from('bookings')

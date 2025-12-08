@@ -1,10 +1,10 @@
-import { createServerClient } from '@supabase/ssr'
+import { createServerClient, type CookieOptions } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 import { logError } from '@/lib/utils'
 
-export async function createClient() {
+export function createClient() {
   try {
-    const cookieStore = await cookies()
+    const cookieStore = cookies()
     const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
     const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 
@@ -14,22 +14,15 @@ export async function createClient() {
 
     return createServerClient(supabaseUrl, supabaseAnonKey, {
       cookies: {
-        get(name) {
+        get(name: string) {
           return cookieStore.get(name)?.value
         },
-        set(name, value, options) {
-          try {
-            cookieStore.set(name, value, options)
-          } catch (error) {
-            // ignore in middleware
-          }
+        set(name: string, value: string, options: CookieOptions) {
+          // Next.js app router cookie setter
+          cookieStore.set(name, value, options)
         },
-        remove(name, options) {
-          try {
-            cookieStore.set(name, '', { ...options, maxAge: 0 })
-          } catch (error) {
-            // ignore in middleware
-          }
+        remove(name: string, options: CookieOptions) {
+          cookieStore.set(name, '', { ...options, maxAge: 0 })
         },
       },
     })

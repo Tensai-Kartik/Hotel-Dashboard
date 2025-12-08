@@ -144,8 +144,8 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
         .insert({
           guest_id: guestId,
           room_type_id: data.roomTypeId,
-          checkin_date: data.checkinDate,
-          checkout_date: data.checkoutDate,
+          checkin: data.checkinDate,
+          checkout: data.checkoutDate,
           number_of_rooms: data.numberOfRooms,
           status: 'confirmed',
           amount_total: amountTotal,

@@ -74,7 +74,17 @@ const loadGuests = async () => {
     // 1) Load all guests
     const { data: guests, error: guestsError } = await supabase
       .from('guests')
-      .select('*')
+      .select(`
+        *,
+        bookings (
+          id,
+          checkin,
+          checkout,
+          no_of_rooms,
+          room_type,
+          status
+        )
+      `)
       .order('created_at', { ascending: false })
 
     if (guestsError) throw guestsError
@@ -104,8 +114,8 @@ const loadGuests = async () => {
     // 5) Filter by room type if needed
     let filteredData = guestsWithBookings
     if (roomTypeFilter !== "all") {
-      filteredData = filteredData.filter(guest => 
-        guest.bookings?.some(booking => 
+      filteredData = filteredData.filter((guest: any) => 
+        guest.bookings?.some((booking:any) => 
           booking.room_type_id === roomTypeFilter
         )
       )
@@ -166,7 +176,7 @@ const loadGuests = async () => {
     const bookings = guest.bookings || []
     if (bookings.length === 0) return null
     return bookings.sort((a: any, b: any) => 
-      new Date(b.checkin_date).getTime() - new Date(a.checkin_date).getTime()
+      new Date(b.checkin).getTime() - new Date(a.checkin).getTime()
     )[0]
   }
 
@@ -289,9 +299,9 @@ const loadGuests = async () => {
                         <TableCell>
                           {lastBooking ? (
                             <div className="text-sm">
-                              <div>{format(new Date(lastBooking.checkin_date), 'MMM dd, yyyy')}</div>
+                              <div>{format(new Date(lastBooking.checkin), 'MMM dd, yyyy')}</div>
                               <div className="text-xs text-muted-foreground">
-                                to {format(new Date(lastBooking.checkout_date), 'MMM dd, yyyy')}
+                                to {format(new Date(lastBooking.checkout), 'MMM dd, yyyy')}
                               </div>
                             </div>
                           ) : (

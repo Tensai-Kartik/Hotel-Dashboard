@@ -14,21 +14,29 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
-  ResponsiveContainer,
   PieChart,
   Pie,
   Cell,
+  ResponsiveContainer,
 } from "recharts"
-import { format, subDays, subWeeks, subMonths, startOfMonth, endOfMonth } from "date-fns"
+import { format, subWeeks, subMonths, startOfMonth, endOfMonth } from "date-fns"
 
 const COLORS = ['#d97706', '#059669', '#dc2626', '#2563eb', '#7c3aed']
+
+// Shape we expect from `bookings` table for reports
+type ReportBooking = {
+  checkin: string
+  checkout: string | null
+  no_of_rooms: number | null
+  room_type: string | null
+  how_did_you_hear_about_us?: string | null
+}
 
 export default function ReportsPage() {
   const [revenueData, setRevenueData] = useState<any[]>([])
   const [occupancyData, setOccupancyData] = useState<any[]>([])
   const [channelData, setChannelData] = useState<any[]>([])
-  const [period, setPeriod] = useState<'month' | 'week'>('month')
+  const [period, setPeriod] = useState<"month" | "week">("month")
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -40,57 +48,84 @@ export default function ReportsPage() {
       setLoading(true)
       const supabase = createClient()
 
-      // Calculate date range
-      const startDate = period === 'month'
-        ? format(startOfMonth(subMonths(new Date(), 5)), 'yyyy-MM-dd')
-        : format(subWeeks(new Date(), 7), 'yyyy-MM-dd')
-      const endDate = format(endOfMonth(new Date()), 'yyyy-MM-dd')
+      // 1) Date range based on selected period
+      const startDate =
+        period === "month"
+          ? format(startOfMonth(subMonths(new Date(), 5)), "yyyy-MM-dd")
+          : format(subWeeks(new Date(), 7), "yyyy-MM-dd")
+      const endDate = format(endOfMonth(new Date()), "yyyy-MM-dd")
 
-      // Load bookings
-      const { data: bookings, error } = await supabase
-        .from('bookings')
-        .select('checkin_date, checkout_date, amount_total, amount_paid, source, status')
-        .gte('checkin_date', startDate)
-        .lte('checkin_date', endDate)
-        .in('status', ['confirmed', 'checked_in', 'checked_out'])
+      // 2) Load bookings using ONLY existing columns
+      const { data, error } = await supabase
+        .from("bookings")
+        .select("checkin, checkout, no_of_rooms, room_type, how_did_you_hear_about_us")
+        .gte("checkin", startDate)
+        .lte("checkin", endDate)
 
       if (error) throw error
 
-      // Process revenue data
+      const bookings = (data || []) as ReportBooking[]
+
+      // ---------- Revenue-like metric (room-nights) ----------
+      // Since we don't have amount columns, we approximate "revenue" as
+      // total room-nights per day/month.
       const revenueMap = new Map<string, number>()
-      bookings?.forEach((booking) => {
-        const key = period === 'month'
-          ? format(new Date(booking.checkin_date), 'MMM yyyy')
-          : format(new Date(booking.checkin_date), 'MMM dd')
-        const revenue = booking.amount_paid || booking.amount_total || 0
-        revenueMap.set(key, (revenueMap.get(key) || 0) + revenue)
+      const MS_PER_DAY = 1000 * 60 * 60 * 24
+
+      bookings.forEach((booking) => {
+        if (!booking.checkin) return
+
+        const checkinDate = new Date(booking.checkin)
+        const checkoutDate = booking.checkout ? new Date(booking.checkout) : checkinDate
+        const nights =
+          Math.max(1, Math.ceil((checkoutDate.getTime() - checkinDate.getTime()) / MS_PER_DAY)) ||
+          1
+        const rooms = booking.no_of_rooms ?? 1
+        const value = nights * rooms
+
+        const key =
+          period === "month"
+            ? format(checkinDate, "MMM yyyy")
+            : format(checkinDate, "MMM dd")
+
+        revenueMap.set(key, (revenueMap.get(key) || 0) + value)
       })
 
       const revenue = Array.from(revenueMap.entries())
-        .map(([date, revenue]) => ({ date, revenue }))
+        .map(([date, value]) => ({ date, revenue: value }))
         .sort((a, b) => a.date.localeCompare(b.date))
 
       setRevenueData(revenue)
 
-      // Process occupancy data
-      const { data: rooms } = await supabase.from('rooms').select('id')
+      // ---------- Occupancy data ----------
+      const { data: rooms } = await supabase.from("rooms").select("id")
       const totalRooms = rooms?.length || 1
 
       const occupancyMap = new Map<string, { occupied: number; total: number }>()
-      bookings?.forEach((booking) => {
-        const checkin = new Date(booking.checkin_date)
-        const checkout = new Date(booking.checkout_date)
-        const days = Math.ceil((checkout.getTime() - checkin.getTime()) / (1000 * 60 * 60 * 24))
+
+      bookings.forEach((booking) => {
+        if (!booking.checkin) return
+
+        const checkinDate = new Date(booking.checkin)
+        const checkoutDate = booking.checkout ? new Date(booking.checkout) : checkinDate
+        const days =
+          Math.max(
+            1,
+            Math.ceil((checkoutDate.getTime() - checkinDate.getTime()) / MS_PER_DAY)
+          ) || 1
+        const roomsBooked = booking.no_of_rooms ?? 1
 
         for (let i = 0; i < days; i++) {
-          const date = new Date(checkin)
+          const date = new Date(checkinDate)
           date.setDate(date.getDate() + i)
-          const key = period === 'month'
-            ? format(date, 'MMM yyyy')
-            : format(date, 'MMM dd')
+
+          const key =
+            period === "month"
+              ? format(date, "MMM yyyy")
+              : format(date, "MMM dd")
 
           const existing = occupancyMap.get(key) || { occupied: 0, total: totalRooms }
-          existing.occupied += booking.number_of_rooms || 1
+          existing.occupied += roomsBooked
           occupancyMap.set(key, existing)
         }
       })
@@ -100,16 +135,16 @@ export default function ReportsPage() {
           date,
           occupied: Math.min(data.occupied, totalRooms),
           available: Math.max(0, totalRooms - data.occupied),
-          occupancy_rate: Math.round((data.occupied / totalRooms) * 100),
+          occupancy_rate: Math.round((data.occupied / data.total) * 100),
         }))
         .sort((a, b) => a.date.localeCompare(b.date))
 
       setOccupancyData(occupancy)
 
-      // Process channel data
+      // ---------- Channel data (how_did_you_hear_about_us) ----------
       const channelMap = new Map<string, number>()
-      bookings?.forEach((booking) => {
-        const source = booking.source || 'other'
+      bookings.forEach((booking) => {
+        const source = booking.how_did_you_hear_about_us || "other"
         channelMap.set(source, (channelMap.get(source) || 0) + 1)
       })
 
@@ -121,7 +156,7 @@ export default function ReportsPage() {
 
       setLoading(false)
     } catch (error) {
-      logError('REPORTS_LOAD_ERROR', error, { function: 'loadReports' })
+      logError("REPORTS_LOAD_ERROR", error, { function: "loadReports" })
       setLoading(false)
     }
   }
@@ -131,16 +166,17 @@ export default function ReportsPage() {
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Reports & Analytics</h1>
         <p className="text-muted-foreground">
-          Revenue, occupancy, and performance metrics
+          Revenue-like metrics, occupancy, and booking channels
         </p>
       </div>
 
+      {/* Revenue / room-nights */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>Monthly Revenue Breakdown</CardTitle>
-              <CardDescription>Revenue trends over time</CardDescription>
+              <CardTitle>Booking Volume (Room-Nights)</CardTitle>
+              <CardDescription>Based on check-in dates and room counts</CardDescription>
             </div>
             <Tabs value={period} onValueChange={(v) => setPeriod(v as typeof period)}>
               <TabsList>
@@ -154,14 +190,21 @@ export default function ReportsPage() {
           {loading ? (
             <div className="text-center py-8 text-muted-foreground">Loading...</div>
           ) : revenueData.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">No revenue data available</div>
+            <div className="text-center py-8 text-muted-foreground">
+              No booking data available
+            </div>
           ) : (
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={revenueData}>
                 <CartesianGrid strokeDasharray="3 3" />
                 <XAxis dataKey="date" />
                 <YAxis />
-                <Tooltip formatter={(value: number) => [`$${value.toLocaleString()}`, 'Revenue']} />
+                <Tooltip
+                  formatter={(value: number) => [
+                    `${value.toLocaleString()} room-nights`,
+                    "Value",
+                  ]}
+                />
                 <Bar dataKey="revenue" fill="hsl(var(--primary))" />
               </BarChart>
             </ResponsiveContainer>
@@ -170,47 +213,66 @@ export default function ReportsPage() {
       </Card>
 
       <div className="grid gap-6 md:grid-cols-2">
+        {/* ABV-like chart using same metric */}
         <Card>
           <CardHeader>
-            <CardTitle>Average Booking Value (ABV)</CardTitle>
-            <CardDescription>Average booking value over time</CardDescription>
+            <CardTitle>Average Booking Value</CardTitle>
+            <CardDescription>
+              Approximate value (room-nights) per period
+            </CardDescription>
           </CardHeader>
           <CardContent>
             {loading ? (
               <div className="text-center py-8 text-muted-foreground">Loading...</div>
             ) : revenueData.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">No data available</div>
+              <div className="text-center py-8 text-muted-foreground">
+                No data available
+              </div>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <LineChart data={revenueData}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="date" />
                   <YAxis />
-                  <Tooltip formatter={(value: number) => [`$${value.toLocaleString()}`, 'ABV']} />
-                  <Line type="monotone" dataKey="revenue" stroke="hsl(var(--primary))" />
+                  <Tooltip
+                    formatter={(value: number) => [
+                      `${value.toLocaleString()} room-nights`,
+                      "Value",
+                    ]}
+                  />
+                  <Line
+                    type="monotone"
+                    dataKey="revenue"
+                    stroke="hsl(var(--primary))"
+                  />
                 </LineChart>
               </ResponsiveContainer>
             )}
           </CardContent>
         </Card>
 
+        {/* Occupancy */}
         <Card>
           <CardHeader>
             <CardTitle>Occupancy Rate</CardTitle>
-            <CardDescription>Room occupancy percentage</CardDescription>
+            <CardDescription>Room occupancy percentage over time</CardDescription>
           </CardHeader>
           <CardContent>
             {loading ? (
               <div className="text-center py-8 text-muted-foreground">Loading...</div>
             ) : occupancyData.length === 0 ? (
-              <div className="text-center py-8 text-muted-foreground">No data available</div>
+              <div className="text-center py-8 text-muted-foreground">
+                No data available
+              </div>
             ) : (
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={occupancyData}>
                   <CartesianGrid strokeDasharray="3 3" />
                   <XAxis dataKey="date" />
                   <YAxis />
-                  <Tooltip />
+                  <Tooltip
+                    formatter={(value: number) => [`${value}%`, "Occupancy"]}
+                  />
                   <Bar dataKey="occupancy_rate" fill="hsl(var(--primary))" />
                 </BarChart>
               </ResponsiveContainer>
@@ -219,16 +281,19 @@ export default function ReportsPage() {
         </Card>
       </div>
 
+      {/* Channels */}
       <Card>
         <CardHeader>
           <CardTitle>Booking Channels</CardTitle>
-          <CardDescription>Distribution of bookings by source</CardDescription>
+          <CardDescription>Based on “How did you hear about us?” field</CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (
             <div className="text-center py-8 text-muted-foreground">Loading...</div>
           ) : channelData.length === 0 ? (
-            <div className="text-center py-8 text-muted-foreground">No channel data available</div>
+            <div className="text-center py-8 text-muted-foreground">
+              No channel data available
+            </div>
           ) : (
             <div className="grid md:grid-cols-2 gap-6">
               <ResponsiveContainer width="100%" height={300}>
@@ -238,13 +303,17 @@ export default function ReportsPage() {
                     cx="50%"
                     cy="50%"
                     labelLine={false}
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                    label={({ name, percent }) =>
+                      `${name} ${(percent * 100).toFixed(0)}%`
+                    }
                     outerRadius={80}
-                    fill="#8884d8"
                     dataKey="value"
                   >
                     {channelData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
+                      <Cell
+                        key={`cell-${index}`}
+                        fill={COLORS[index % COLORS.length]}
+                      />
                     ))}
                   </Pie>
                   <Tooltip />
@@ -252,15 +321,22 @@ export default function ReportsPage() {
               </ResponsiveContainer>
               <div className="space-y-2">
                 {channelData.map((channel, index) => (
-                  <div key={channel.name} className="flex items-center justify-between p-3 border rounded-lg">
+                  <div
+                    key={channel.name}
+                    className="flex items-center justify-between p-3 border rounded-lg"
+                  >
                     <div className="flex items-center gap-3">
                       <div
                         className="w-4 h-4 rounded"
-                        style={{ backgroundColor: COLORS[index % COLORS.length] }}
+                        style={{
+                          backgroundColor: COLORS[index % COLORS.length],
+                        }}
                       />
                       <span className="font-medium">{channel.name}</span>
                     </div>
-                    <span className="text-sm text-muted-foreground">{channel.value} bookings</span>
+                    <span className="text-sm text-muted-foreground">
+                      {channel.value} bookings
+                    </span>
                   </div>
                 ))}
               </div>

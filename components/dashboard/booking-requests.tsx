@@ -153,7 +153,7 @@ export function BookingRequests() {
                     {(booking.guest as any)?.first_name} {(booking.guest as any)?.last_name}
                   </p>
                   <p className="text-sm text-muted-foreground">
-                    {(booking.room_type as any)?.name} • {new Date(booking.checkin_date).toLocaleDateString()}
+                    {(booking.room_type as any)?.name} • {new Date(booking.checkin).toLocaleDateString()}
                   </p>
                 </div>
                 <div className="flex gap-2">
