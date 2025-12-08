@@ -8,34 +8,37 @@ export async function POST(req: Request) {
   try {
     const body = await req.json()
 
-    // Map incoming body to sheet row here
-    // Adjust fields to match your sheet columns
-    const row = [
-      new Date().toISOString(),
-      body.no_of_people_child || 0,  // no_of_people_child
-      body.no_of_people_adult || 1,  // no_of_people_adult
-      body.email || '',  // email
-      body.time || '',  // time
-      body.any_extra_request || '',  // any_extra_request
-      body.no_of_rooms || 1,  // no_of_rooms
-      body.message_to_us || '',  // message_to_us
-      body.room_type || '',  // room_type
-      body.checkin || '',  // checkin
-      body.checkout || '',  // checkout
-      body.phone || '',  // phone
-      body.address || '',  // address
-      body.how_did_you_hear_about_us || '',  // how_did_you_hear_about_us
-      body.first_name || '',  // first_name
-      body.last_name || ''  // last_name
-    ]
+    // Build an object, not an array
+    // Make sure these keys match what you use inside appendBookingToSheets
+    const bookingData: Record<string, string> = {
+      Date: new Date().toISOString(),
+      no_of_people_child: String(body.no_of_people_child ?? ''),
+      no_of_people_adult: String(body.no_of_people_adult ?? ''),
+      email: body.email ?? '',
+      time: body.time ?? '',
+      any_extra_request: body.any_extra_request ?? '',
+      no_of_rooms: String(body.no_of_rooms ?? ''),
+      message_to_us: body.message_to_us ?? '',
+      room_type: body.room_type ?? '',
+      checkin: body.checkin ?? '',
+      checkout: body.checkout ?? '',
+      phone: body.phone ?? '',
+      address: body.address ?? '',
+      how_did_you_hear_about_us: body.how_did_you_hear_about_us ?? '',
+      first_name: body.first_name ?? '',
+      last_name: body.last_name ?? '',
+    }
 
-    await appendBookingToSheets(row)
+    await appendBookingToSheets(bookingData)
 
     return NextResponse.json({ ok: true })
   } catch (error) {
     logError('CREATE_BOOKING_API_ERROR', error, {
       function: 'POST /api/bookings/create',
     })
-    return NextResponse.json({ ok: false, error: 'Failed to create booking' }, { status: 500 })
+    return NextResponse.json(
+      { ok: false, error: 'Failed to create booking' },
+      { status: 500 },
+    )
   }
 }
