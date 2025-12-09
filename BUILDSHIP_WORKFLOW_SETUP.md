@@ -19,7 +19,7 @@ This matches your Supabase schema which uses `special_requests` instead of `mess
 
 ---
 
-### 2. JS TRANSFORM NODE (Validation & Price Calculation)
+### 2. JS TRANSFORM NODE (Validation Only)
 
 **Code to paste:**
 
@@ -38,66 +38,40 @@ if (!b.guest?.first_name) throw { status: 400, message: "Missing first_name" };
 if (!b.guest?.last_name) throw { status: 400, message: "Missing last_name" };
 if (!b.guest?.email) throw { status: 400, message: "Missing email" };
 if (!b.checkin || !b.checkout) throw { status: 400, message: "Missing dates" };
+if (!b.amount_total || b.amount_total <= 0) throw { status: 400, message: "Invalid amount_total" };
 
-// Calculate nights
+// Validate dates
 const checkinDate = new Date(b.checkin);
 const checkoutDate = new Date(b.checkout);
 if (checkoutDate <= checkinDate) {
   throw { status: 400, message: "Check-out must be after check-in" };
 }
-const nights = Math.ceil((checkoutDate - checkinDate) / (1000 * 60 * 60 * 24));
 
-// Price calculation function
-function calculatePrice(room_type_id, adults, children, number_of_rooms, nights) {
-  const SUPER_DELUXE = "super-deluxe-uuid";
-  const FAMILY_SUITE = "family-suite-uuid";
-  const JUNIOR_SUITE = "junior-suite-uuid";
-  
-  const TAX_RATE = 18;
-  let basePricePerRoom = 0;
-  
-  if (room_type_id === SUPER_DELUXE) {
-    if (adults > 2 || children > 0) {
-      throw { status: 400, message: "Super Deluxe allows max 2 adults, no children" };
-    }
-    basePricePerRoom = 2500;
-  } else if (room_type_id === FAMILY_SUITE) {
-    if (adults > 2 || children > 2) {
-      throw { status: 400, message: "Family Suite allows max 2 adults + 2 children" };
-    }
-    basePricePerRoom = 5000;
-  } else if (room_type_id === JUNIOR_SUITE) {
-    if (adults > 2 || children > 0) {
-      throw { status: 400, message: "Junior Suite allows max 2 adults, no children" };
-    }
-    basePricePerRoom = 3500;
-  } else {
-    throw { status: 400, message: "Invalid room type ID" };
-  }
-  
-  const baseCost = basePricePerRoom * number_of_rooms * nights;
-  const taxAmount = (baseCost * TAX_RATE) / 100;
-  const total = baseCost + taxAmount;
-  
-  return Math.round(total * 100) / 100;
+// Basic occupancy validation (optional - client already does this)
+const adults = Number(b.adults) || 0;
+const children = Number(b.children) || 0;
+const roomTypeId = b.room_type_id;
+
+if (roomTypeId === "super-deluxe-uuid" && (adults > 2 || children > 0)) {
+  throw { status: 400, message: "Super Deluxe allows max 2 adults, no children" };
+}
+if (roomTypeId === "family-suite-uuid" && (adults > 2 || children > 2)) {
+  throw { status: 400, message: "Family Suite allows max 2 adults + 2 children" };
+}
+if (roomTypeId === "junior-suite-uuid" && (adults > 2 || children > 0)) {
+  throw { status: 400, message: "Junior Suite allows max 2 adults, no children" };
 }
 
-const serverAmount = calculatePrice(
-  b.room_type_id,
-  Number(b.adults),
-  Number(b.children),
-  Number(b.number_of_rooms),
-  nights
-);
-
+// Use client-calculated amount_total directly
 return {
   validated: {
     ...b,
-    server_amount_total: serverAmount,
-    nights: nights
+    amount_total: Number(b.amount_total)
   }
 };
 ```
+
+**Note**: We trust the client-side calculation and use `amount_total` directly. The validation above is just a safety check.
 
 ---
 
@@ -145,7 +119,7 @@ return {
     "special_requests": "{{validated.message}}",
     "extra_request": "{{validated.extra_request}}",
     "heard_about": "{{validated.heard_about}}",
-    "amount_total": "{{validated.server_amount_total}}",
+    "amount_total": "{{validated.amount_total}}",
     "source": "framer",
     "status": "pending"
   }
@@ -162,7 +136,7 @@ return {
 {
   "status": "success",
   "guest_id": "{{GUEST_ID}}",
-  "amount": "{{validated.server_amount_total}}"
+  "amount": "{{validated.amount_total}}"
 }
 ```
 
