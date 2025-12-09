@@ -19,7 +19,8 @@ export interface Booking {
   checkin: string
   checkout: string
   number_of_rooms: number
-  number_of_guests: number
+  adults: number
+  children: number
   status: BookingStatus
   base_rate: number
   extra_services: number
@@ -32,6 +33,7 @@ export interface Booking {
   extra_request?: string
   special_requests?: string
   cancellation_reason?: string
+  heard_about?: string
   sheets_row_id?: string
   sheets_booking_id?: string
   created_at: string
@@ -54,6 +56,7 @@ export interface Guest {
   outstanding_balance: number
   last_checkin?: string
   notes?: string
+  best_time_to_contact?: string
   created_at: string
   updated_at: string
 }

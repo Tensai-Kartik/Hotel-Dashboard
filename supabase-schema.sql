@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS guests (
   outstanding_balance DECIMAL(10, 2) DEFAULT 0,
   last_checkin DATE,
   notes TEXT,
+  best_time_to_contact TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -80,7 +81,8 @@ CREATE TABLE IF NOT EXISTS bookings (
   checkin DATE NOT NULL,
   checkout DATE NOT NULL,
   number_of_rooms INTEGER NOT NULL DEFAULT 1,
-  number_of_guests INTEGER NOT NULL DEFAULT 1,
+  adults INTEGER NOT NULL DEFAULT 1,
+  children INTEGER NOT NULL DEFAULT 0,
   status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected', 'checked_in', 'checked_out', 'cancelled')),
   
   -- Pricing fields
@@ -97,6 +99,7 @@ CREATE TABLE IF NOT EXISTS bookings (
   extra_request TEXT,
   special_requests TEXT,
   cancellation_reason TEXT,
+  heard_about TEXT,
   
   -- Google Sheets sync (optional)
   sheets_row_id VARCHAR(255),

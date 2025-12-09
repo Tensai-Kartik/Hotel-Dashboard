@@ -146,7 +146,7 @@ export function calculateBookingPricing(booking: Booking, roomType?: RoomType): 
     checkout: booking.checkout,
     roomType,
     numberOfRooms: booking.number_of_rooms,
-    numberOfGuests: booking.number_of_guests,
+    numberOfGuests: (booking.adults || 0) + (booking.children || 0),
     extraServices: booking.extra_services,
     discount: booking.discount,
   })

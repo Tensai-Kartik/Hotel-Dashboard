@@ -44,6 +44,7 @@ export async function GET() {
           email: row[3] || "", // email
           phone: row[11] || "", // phone
           address: row[12] || "", // address
+          best_time_to_contact: null, // Can be added from sheet if available
           total_stays: 0,
           total_spent: 0,
           created_at: new Date().toISOString(),
@@ -87,13 +88,16 @@ export async function GET() {
         }
 
         // ---- 2.3 Booking data (matches your bookings columns) ----
+        const adults = parseInt(row[2] || "1", 10) // adults column
+        const children = parseInt(row[1] || "0", 10) // children column
         const bookingData = {
           guest_id: guest.id,
           room_type_id: roomTypeId || null, // Use resolved room type ID
           checkin: row[9] || null,
           checkout: row[10] || null,
           number_of_rooms: parseInt(row[6] || "1", 10),
-          number_of_guests: parseInt(row[2] || "1", 10) + parseInt(row[1] || "0", 10), // adults + children
+          adults: adults,
+          children: children,
           status: 'pending', // Default to pending for synced bookings
           base_rate: 0, // Will be calculated later
           extra_services: 0,
@@ -104,6 +108,7 @@ export async function GET() {
           source: row[13] || 'google_sheets', // how_did_you_hear_about_us
           extra_request: row[5] || null, // any_extra_request
           special_requests: row[7] || null, // message_to_us
+          heard_about: row[13] || null, // how_did_you_hear_about_us
           sheets_row_id: String(rows.indexOf(row) + 2), // Row number in sheet (1-indexed, +1 for header)
           created_at: new Date().toISOString(),
         }

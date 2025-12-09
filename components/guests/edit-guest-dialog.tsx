@@ -27,6 +27,7 @@ const guestSchema = z.object({
   email: z.string().email("Invalid email address").optional().or(z.literal("")),
   phone: z.string().min(1, "Phone number is required"),
   address: z.string().optional(),
+  best_time_to_contact: z.string().optional(),
 })
 
 type GuestFormData = z.infer<typeof guestSchema>
@@ -51,6 +52,7 @@ export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGu
       email: guest.email || "",
       phone: guest.phone || "",
       address: guest.address || "",
+      best_time_to_contact: guest.best_time_to_contact || "",
     },
   })
 
@@ -62,6 +64,7 @@ export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGu
         email: guest.email || "",
         phone: guest.phone || "",
         address: guest.address || "",
+        best_time_to_contact: guest.best_time_to_contact || "",
       })
       setImageUrl(guest.image_url || null)
     }
@@ -80,6 +83,7 @@ export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGu
           email: data.email || null,
           phone: data.phone,
           address: data.address || null,
+          best_time_to_contact: data.best_time_to_contact || null,
           image_url: imageUrl,
           updated_at: new Date().toISOString(),
         })
@@ -179,6 +183,15 @@ export function EditGuestDialog({ guest, open, onOpenChange, onSuccess }: EditGu
               id="address"
               {...form.register("address")}
               placeholder="123 Main St, City, Country"
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="best_time_to_contact">Best Time to Contact</Label>
+            <Input
+              id="best_time_to_contact"
+              {...form.register("best_time_to_contact")}
+              placeholder="e.g., Morning, Afternoon, Evening"
             />
           </div>
 

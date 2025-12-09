@@ -40,10 +40,13 @@ const bookingSchema = z.object({
   address: z.string().optional(),
   roomTypeId: z.string().min(1, "Room type is required"),
   numberOfRooms: z.coerce.number().min(1),
+  adults: z.coerce.number().min(1),
+  children: z.coerce.number().min(0).default(0),
   checkinDate: z.string().min(1, "Check-in date is required"),
   checkoutDate: z.string().min(1, "Check-out date is required"),
   extraRequest: z.string().optional(),
   source: z.string().optional(),
+  heardAbout: z.string().optional(),
 })
 
 type BookingFormData = z.infer<typeof bookingSchema>
@@ -63,6 +66,8 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
     resolver: zodResolver(bookingSchema),
     defaultValues: {
       numberOfRooms: 1,
+      adults: 1,
+      children: 0,
       source: "manual",
     },
   })
@@ -189,7 +194,7 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
         checkout: data.checkoutDate,
         roomType,
         numberOfRooms: data.numberOfRooms,
-        numberOfGuests: 1, // Default, can be added to form later
+        numberOfGuests: data.adults + data.children,
       })
 
       // Create booking
@@ -201,7 +206,8 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
           checkin: data.checkinDate,
           checkout: data.checkoutDate,
           number_of_rooms: data.numberOfRooms,
-          number_of_guests: 1, // Default
+          adults: data.adults,
+          children: data.children,
           status: 'confirmed',
           base_rate: pricing.baseRate,
           extra_services: pricing.extraServices,
@@ -211,6 +217,7 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
           amount_paid: 0,
           source: data.source || 'manual',
           extra_request: data.extraRequest,
+          heard_about: data.heardAbout,
         })
         .select()
         .maybeSingle()
@@ -380,6 +387,37 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
 
           <div className="grid grid-cols-2 gap-4">
             <div>
+              <Label htmlFor="adults">Adults *</Label>
+              <Input
+                id="adults"
+                type="number"
+                min="1"
+                {...form.register("adults")}
+              />
+              {form.formState.errors.adults && (
+                <p className="text-xs text-destructive mt-1">
+                  {form.formState.errors.adults.message}
+                </p>
+              )}
+            </div>
+            <div>
+              <Label htmlFor="children">Children</Label>
+              <Input
+                id="children"
+                type="number"
+                min="0"
+                {...form.register("children")}
+              />
+              {form.formState.errors.children && (
+                <p className="text-xs text-destructive mt-1">
+                  {form.formState.errors.children.message}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
               <Label htmlFor="checkinDate">Check-in Date *</Label>
               <Input
                 id="checkinDate"
@@ -423,6 +461,15 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
             <Input
               id="source"
               {...form.register("source")}
+              placeholder="How did they hear about us?"
+            />
+          </div>
+
+          <div>
+            <Label htmlFor="heardAbout">Heard About</Label>
+            <Input
+              id="heardAbout"
+              {...form.register("heardAbout")}
               placeholder="How did they hear about us?"
             />
           </div>

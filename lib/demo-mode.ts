@@ -119,6 +119,7 @@ export function generateMockData() {
       total_spent: Math.floor(Math.random() * 50000) + 10000,
       outstanding_balance: Math.floor(Math.random() * 5000),
       image_url: undefined,
+      best_time_to_contact: ['Morning', 'Afternoon', 'Evening'][Math.floor(Math.random() * 3)],
       created_at: new Date(now.getTime() - Math.random() * 90 * 24 * 60 * 60 * 1000).toISOString(),
       updated_at: now.toISOString(),
     })),
@@ -132,6 +133,8 @@ export function generateMockData() {
       const roomTypeIndex = Math.floor(Math.random() * 3)
       const roomType = roomTypes[roomTypeIndex]
       
+      const adults = Math.floor(Math.random() * 3) + 1
+      const children = Math.floor(Math.random() * 2)
       return {
         id: `demo-booking-${randomId()}`,
         guest_id: `demo-guest-${randomId()}`,
@@ -139,7 +142,8 @@ export function generateMockData() {
         checkin: checkin.toISOString().split('T')[0],
         checkout: checkout.toISOString().split('T')[0],
         number_of_rooms: Math.floor(Math.random() * 2) + 1,
-        number_of_guests: Math.floor(Math.random() * 3) + 1,
+        adults: adults,
+        children: children,
         status,
         base_rate: roomType.base_price,
         extra_services: Math.floor(Math.random() * 2000),
@@ -148,6 +152,7 @@ export function generateMockData() {
         amount_total: Math.floor(Math.random() * 15000) + 5000,
         amount_paid: Math.floor(Math.random() * 10000) + 2000,
         amount_due: 0,
+        heard_about: ['Google', 'Friend', 'Website', 'Advertisement'][Math.floor(Math.random() * 4)],
         created_at: new Date(now.getTime() - Math.random() * 30 * 24 * 60 * 60 * 1000).toISOString(),
         updated_at: now.toISOString(),
         room_type: roomType, // Add room_type relation

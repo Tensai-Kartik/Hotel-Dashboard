@@ -152,6 +152,14 @@ export function BookingDetailDialog({
                 <div className="font-medium">{booking.number_of_rooms}</div>
               </div>
               <div>
+                <span className="text-muted-foreground">Adults:</span>
+                <div className="font-medium">{booking.adults || 0}</div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Children:</span>
+                <div className="font-medium">{booking.children || 0}</div>
+              </div>
+              <div>
                 <span className="text-muted-foreground">Status:</span>
                 <div>
                   <Badge
@@ -184,6 +192,13 @@ export function BookingDetailDialog({
             <div>
               <h3 className="font-semibold mb-2">Special Request</h3>
               <p className="text-sm">{booking.extra_request}</p>
+            </div>
+          )}
+
+          {booking.heard_about && (
+            <div>
+              <h3 className="font-semibold mb-2">Heard About</h3>
+              <p className="text-sm">{booking.heard_about}</p>
             </div>
           )}
 
