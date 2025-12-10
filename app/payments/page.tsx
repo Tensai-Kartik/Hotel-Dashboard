@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import React, { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -12,11 +12,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { AddPaymentDialog } from "@/components/payments/add-payment-dialog"
 import { EditPaymentDialog } from "@/components/payments/edit-payment-dialog"
 import { DeletePaymentDialog } from "@/components/payments/delete-payment-dialog"
-import { Plus, Search, Filter } from "lucide-react"
+import { Plus, Search, Filter, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
 import { format } from "date-fns"
 import type { Payment } from "@/types"
 import { formatCurrency } from "@/lib/pricing"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useRealtime } from "@/lib/use-realtime"
 
 export default function PaymentsPage() {
   const { toast } = useToast()
@@ -25,6 +26,8 @@ export default function PaymentsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [dateFilter, setDateFilter] = useState("")
   const [methodFilter, setMethodFilter] = useState<string>("all")
+  const [sortField, setSortField] = useState<keyof Payment | "">("")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   const [addingPayment, setAddingPayment] = useState(false)
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null)
   const [deletingPayment, setDeletingPayment] = useState<Payment | null>(null)
@@ -36,13 +39,6 @@ export default function PaymentsPage() {
   const loadPayments = async () => {
     try {
       setLoading(true)
-      
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        setPayments(mockData.payments as Payment[])
-        setLoading(false)
-        return
-      }
 
       const supabase = createClient()
       
@@ -95,14 +91,43 @@ export default function PaymentsPage() {
         })
       }
 
-      setPayments(filteredPayments)
+      let paymentsData: Payment[] = filteredPayments
+
+      // If no Supabase data, try mock data
+      if (paymentsData.length === 0) {
+        if (isDemoMode()) {
+          const mockData = generateMockData()
+          paymentsData = mockData.payments as Payment[]
+          
+          // Apply filters to mock data too
+          if (methodFilter !== "all") {
+            paymentsData = paymentsData.filter(p => p.payment_method === methodFilter)
+          }
+          
+          if (searchQuery) {
+            const searchLower = searchQuery.toLowerCase()
+            paymentsData = paymentsData.filter(p => 
+              p.reference_number?.toLowerCase().includes(searchLower) ||
+              p.amount.toString().includes(searchQuery)
+            )
+          }
+        }
+      }
+
+      setPayments(paymentsData)
     } catch (error) {
       logError('PAYMENTS_LOAD_ERROR', error, { function: 'loadPayments' })
-      toast({
-        title: "Error",
-        description: "Failed to load payments. Please refresh the page.",
-        variant: "destructive",
-      })
+      // If error and in demo mode, use mock data
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        setPayments(mockData.payments as Payment[])
+      } else {
+        toast({
+          title: "Error",
+          description: "Failed to load payments. Please refresh the page.",
+          variant: "destructive",
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -117,6 +142,39 @@ export default function PaymentsPage() {
     return () => clearTimeout(timeoutId)
   }, [searchQuery])
 
+  // Apply sorting when sort field/direction changes
+  const sortedPayments = useMemo(() => {
+    if (!sortField) return payments
+    
+    const sorted = [...payments]
+    sorted.sort((a, b) => {
+      const aVal = (a as any)[sortField]
+      const bVal = (b as any)[sortField]
+      
+      if (aVal === null || aVal === undefined) return 1
+      if (bVal === null || bVal === undefined) return -1
+      
+      if (typeof aVal === 'string' && typeof bVal === 'string') {
+        return sortDirection === 'asc' 
+          ? aVal.localeCompare(bVal)
+          : bVal.localeCompare(aVal)
+      }
+      
+      if (typeof aVal === 'number' && typeof bVal === 'number') {
+        return sortDirection === 'asc' ? aVal - bVal : bVal - aVal
+      }
+      
+      if (sortField === 'payment_date') {
+        const aDate = new Date(aVal).getTime()
+        const bDate = new Date(bVal).getTime()
+        return sortDirection === 'asc' ? aDate - bDate : bDate - aDate
+      }
+      
+      return 0
+    })
+    return sorted
+  }, [payments, sortField, sortDirection])
+
   const getMethodBadgeColor = (method: string) => {
     const colors: Record<string, string> = {
       cash: 'bg-green-500',
@@ -128,7 +186,23 @@ export default function PaymentsPage() {
     return colors[method] || 'bg-gray-500'
   }
 
-  const totalAmount = payments.reduce((sum, p) => sum + p.amount, 0)
+  const totalAmount = sortedPayments.reduce((sum, p) => sum + p.amount, 0)
+
+  const handleSort = (field: keyof Payment) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc')
+    } else {
+      setSortField(field)
+      setSortDirection('asc')
+    }
+  }
+
+  const SortIcon = ({ field }: { field: keyof Payment }) => {
+    if (sortField !== field) return <ArrowUpDown className="h-4 w-4 ml-1" />
+    return sortDirection === 'asc' 
+      ? <ArrowUp className="h-4 w-4 ml-1" />
+      : <ArrowDown className="h-4 w-4 ml-1" />
+  }
 
   return (
     <div className="space-y-6">
@@ -152,7 +226,7 @@ export default function PaymentsPage() {
             <CardTitle className="text-sm font-medium">Total Payments</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{payments.length}</div>
+            <div className="text-2xl font-bold">{sortedPayments.length}</div>
             <p className="text-xs text-muted-foreground">
               All time transactions
             </p>
@@ -244,7 +318,7 @@ export default function PaymentsPage() {
             <div className="text-center py-8 text-muted-foreground">
               Loading payments...
             </div>
-          ) : payments.length === 0 ? (
+          ) : sortedPayments.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No payments found
             </div>
@@ -253,10 +327,26 @@ export default function PaymentsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Date</TableHead>
+                    <TableHead>
+                      <button 
+                        onClick={() => handleSort('payment_date')} 
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Date
+                        <SortIcon field="payment_date" />
+                      </button>
+                    </TableHead>
                     <TableHead>Guest</TableHead>
                     <TableHead>Booking</TableHead>
-                    <TableHead>Amount</TableHead>
+                    <TableHead>
+                      <button 
+                        onClick={() => handleSort('amount')} 
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Amount
+                        <SortIcon field="amount" />
+                      </button>
+                    </TableHead>
                     <TableHead>Method</TableHead>
                     <TableHead>Reference</TableHead>
                     <TableHead>Notes</TableHead>
@@ -264,7 +354,7 @@ export default function PaymentsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {payments.map((payment) => {
+                  {sortedPayments.map((payment) => {
                     const guest = (payment as any).guest
                     const booking = (payment as any).booking
                     const guestName = guest 

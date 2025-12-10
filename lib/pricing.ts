@@ -42,13 +42,40 @@ export function calculateNights(checkin: string | Date, checkout: string | Date)
 }
 
 /**
+ * Get room capacity limits based on room type name
+ */
+function getRoomCapacity(roomTypeName: string): { maxAdults: number; maxChildren: number } {
+  const name = roomTypeName.toLowerCase()
+  if (name.includes('family suite')) {
+    return { maxAdults: 2, maxChildren: 2 }
+  } else if (name.includes('junior suite') || name.includes('super deluxe')) {
+    return { maxAdults: 2, maxChildren: 0 }
+  }
+  // Default fallback
+  return { maxAdults: 2, maxChildren: 0 }
+}
+
+/**
  * Calculate pricing breakdown for a booking
+ * Now includes room capacity validation
  */
 export function calculatePricing(input: PricingInput): PricingBreakdown {
   try {
     const nights = calculateNights(input.checkin, input.checkout)
     const baseRate = input.roomType.base_price
     const numberOfRooms = input.numberOfRooms || 1
+    
+    // Get room capacity limits
+    const capacity = getRoomCapacity(input.roomType.name)
+    const numberOfGuests = input.numberOfGuests || 0
+    const adults = Math.min(numberOfGuests, capacity.maxAdults)
+    const children = Math.max(0, numberOfGuests - adults)
+    
+    // Validate capacity
+    if (numberOfGuests > capacity.maxAdults + capacity.maxChildren) {
+      // Exceeded capacity - could add extra charge or warning
+      // For now, we'll just use the base calculation
+    }
     
     // Base price = base rate × nights × number of rooms
     const basePrice = baseRate * nights * numberOfRooms

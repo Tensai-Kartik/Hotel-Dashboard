@@ -27,6 +27,7 @@ import { EditRateDialog } from "@/components/rates/edit-rate-dialog"
 import { DeleteRateDialog } from "@/components/rates/delete-rate-dialog"
 import type { Rate } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useRealtime } from "@/lib/use-realtime"
 
 export default function RatesPage() {
   const { toast } = useToast()
@@ -40,13 +41,34 @@ export default function RatesPage() {
     loadRates()
   }, [])
 
+  // Subscribe to real-time updates
+  useRealtime({
+    table: 'rates',
+    onInsert: () => loadRates(),
+    onUpdate: () => loadRates(),
+    onDelete: () => loadRates(),
+    enabled: !isDemoMode(),
+  })
+
   const loadRates = async () => {
     try {
       setLoading(true)
       
-      if (isDemoMode()) {
+      const supabase = createClient()
+      
+      const { data, error } = await supabase
+        .from('rates')
+        .select(`
+          *,
+          room_type:room_types(name)
+        `)
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+
+      // If no data and in demo mode, use mock data
+      if ((!data || data.length === 0) && isDemoMode()) {
         const mockData = generateMockData()
-        // Generate mock rates
         const mockRates = mockData.roomTypes.map((rt: any, i: number) => ({
           id: `demo-rate-${i + 1}`,
           name: `${rt.name} Rate`,
@@ -61,22 +83,9 @@ export default function RatesPage() {
           room_type: rt,
         }))
         setRates(mockRates as Rate[])
-        setLoading(false)
-        return
+      } else {
+        setRates(data || [])
       }
-      
-      const supabase = createClient()
-      
-      const { data, error } = await supabase
-        .from('rates')
-        .select(`
-          *,
-          room_type:room_types(name)
-        `)
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-      setRates(data || [])
     } catch (error) {
       logError('RATES_LOAD_ERROR', error, { function: 'loadRates' })
       toast({
@@ -106,10 +115,6 @@ export default function RatesPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Rate Management</CardTitle>
-          <CardDescription>
-            Room types and service pricing
-          </CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (
@@ -156,7 +161,7 @@ export default function RatesPage() {
                       </TableCell>
                       <TableCell>
                         {rate.is_active ? (
-                          <Badge className="bg-green-100 text-green-800">Active</Badge>
+                          <Badge className="bg-green-500 text-white dark:bg-green-600">Active</Badge>
                         ) : (
                           <Badge variant="secondary">Inactive</Badge>
                         )}

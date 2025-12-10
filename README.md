@@ -1,12 +1,11 @@
 # Sawant Palace Admin Dashboard
 
-A comprehensive hotel administration dashboard built with Next.js, TypeScript, Supabase, and Google Sheets integration.
+A comprehensive hotel administration dashboard built with Next.js, TypeScript, Supabase.
 
 ## Features
 
 - 🏨 **Complete Hotel Management**: Dashboard, guests, staff, rooms, bookings, and more
 - 📊 **Analytics & Reports**: Revenue tracking, occupancy rates, booking trends
-- 📝 **Google Sheets Integration**: Sync bookings and reviews from website forms
 - 🔔 **Real-time Notifications**: Supabase Realtime for instant updates
 - 📧 **Email & SMS**: Automated notifications via Resend and Twilio
 - 🔐 **Secure Authentication**: Google OAuth with role-based access control
@@ -23,13 +22,11 @@ A comprehensive hotel administration dashboard built with Next.js, TypeScript, S
 - **Charts**: Recharts
 - **Email**: Resend
 - **SMS**: Twilio
-- **Sheets**: Google Sheets API
 
 ## Prerequisites
 
 - Node.js 18+ and npm/yarn
 - Supabase account and project
-- Google Cloud Project with Sheets API enabled
 - Resend account (optional, for email)
 - Twilio account (optional, for SMS)
 
@@ -53,16 +50,8 @@ NEXT_PUBLIC_SUPABASE_URL=your_supabase_project_url
 NEXT_PUBLIC_SUPABASE_ANON_KEY=your_supabase_anon_key
 SUPABASE_SERVICE_ROLE_KEY=your_supabase_service_role_key
 
-# Google Sheets Configuration
-GOOGLE_SHEETS_BOOKINGS_ID=1ROxKAyDlfBjOpJ95uXoHS3pFtOOH4ZzPo_WYGANXm2k
-GOOGLE_SHEETS_REVIEWS_ID=1ROxKAyDlfBjOpJ95uXoHS3pFtOOH4ZzPo_WYGANXm2k
-
-# Google Service Account (for Sheets API access)
-GOOGLE_SERVICE_ACCOUNT_EMAIL=your_service_account_email@project.iam.gserviceaccount.com
-GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY=your_service_account_private_key
-
 # Email Configuration (Resend) - Optional
-EMAIL_PROVIDER_API_KEY=your_resend_api_key
+RESEND_API_KEY=your_resend_api_key
 EMAIL_FROM=Sawant Palace <noreply@sawantpalace.com>
 
 # SMS Configuration (Twilio) - Optional
@@ -150,19 +139,26 @@ CREATE TABLE guests (
 -- Bookings table
 CREATE TABLE bookings (
   id UUID DEFAULT gen_random_uuid() PRIMARY KEY,
-  guest_id UUID REFERENCES guests(id) ON DELETE CASCADE,
+  guest_id UUID REFERENCES guests(id) ON DELETE RESTRICT,  -- Must delete bookings before guest
   room_id UUID REFERENCES rooms(id) ON DELETE SET NULL,
-  room_type_id UUID REFERENCES room_types(id) ON DELETE CASCADE,
-  checkin_date DATE NOT NULL,
-  checkout_date DATE NOT NULL,
+  room_type_id UUID REFERENCES room_types(id) ON DELETE RESTRICT,
+  checkin DATE NOT NULL,
+  checkout DATE NOT NULL,
   number_of_rooms INTEGER DEFAULT 1,
+  adults INTEGER DEFAULT 1,
+  children INTEGER DEFAULT 0,
   status TEXT DEFAULT 'pending' CHECK (status IN ('pending', 'confirmed', 'rejected', 'checked_in', 'checked_out', 'cancelled')),
+  base_rate DECIMAL(10, 2) DEFAULT 0,
+  extra_services DECIMAL(10, 2) DEFAULT 0,
+  taxes DECIMAL(10, 2) DEFAULT 0,
+  discount DECIMAL(10, 2) DEFAULT 0,
   amount_total DECIMAL(10, 2) DEFAULT 0,
   amount_paid DECIMAL(10, 2) DEFAULT 0,
-  source TEXT,
+  source TEXT,  -- Tracks booking source: 'website', 'manual', etc.
   extra_request TEXT,
-  sheets_row_id TEXT,
-  sheets_booking_id TEXT,
+  special_requests TEXT,
+  cancellation_reason TEXT,
+  heard_about TEXT,
   created_at TIMESTAMPTZ DEFAULT NOW(),
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
@@ -262,11 +258,10 @@ CREATE TABLE app_settings (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Insert default settings
+-- Insert default hotel branding
 INSERT INTO app_settings (key, value) VALUES
-  ('hotel_branding', '{"name": "Sawant Palace", "copyright": "© Sawant Palace"}'),
-  ('notifications', '{"email": true, "sms": true}'),
-  ('theme', '{"mode": "light"}');
+  ('hotel_branding', '{"name": "Sawant Palace", "copyright": "© Sawant Palace", "logo_url": null}')
+ON CONFLICT (key) DO NOTHING;
 
 -- Enable RLS
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
@@ -328,7 +323,16 @@ CREATE POLICY "Allow users to update own notifications" ON notifications
 
 CREATE POLICY "Allow all for authenticated users" ON app_settings
   FOR ALL USING (auth.role() = 'authenticated');
+
+CREATE POLICY "Allow all for authenticated users" ON payments
+  FOR ALL USING (auth.role() = 'authenticated');
 ```
+
+**Important Notes:**
+- For guest deletion to work properly, delete in this order: payments → bookings → guest
+- Booking requests from website have `status = 'pending'` and `source = 'website'`
+- Only guests with accepted bookings (confirmed, checked_in, checked_out) appear on guests page
+- Website bookings are deleted when declined if the guest has no other accepted bookings
 
 #### 3.2 Enable Google OAuth
 
@@ -342,16 +346,8 @@ CREATE POLICY "Allow all for authenticated users" ON app_settings
 1. Go to Database > Replication
 2. Enable replication for tables: `bookings`, `notifications`, `service_requests`
 
-### 4. Google Sheets Setup
 
-1. Create a Google Cloud Project
-2. Enable Google Sheets API
-3. Create a Service Account
-4. Download the service account JSON key
-5. Share your Google Sheets with the service account email (viewer or editor permissions)
-6. Add the service account email and private key to `.env.local`
-
-### 5. Run Development Server
+### 4. Run Development Server
 
 ```bash
 npm run dev
@@ -392,24 +388,40 @@ Visit `http://localhost:3000` and sign in with Google.
 
 ### Booking Management
 
-- Manual bookings can be created from the dashboard
-- Website bookings are synced from Google Sheets
-- Booking status updates sync back to Sheets
-- Email and SMS notifications sent on status changes
+- **Manual Bookings**: Create bookings directly from the dashboard
+- **Website Bookings**: Accept or decline booking requests from website
+- **Room Assignment**: Assign rooms to confirmed bookings with room status filtering
+- **Booking Status**: Track pending, confirmed, checked-in, checked-out, rejected, cancelled
+- **Email & SMS**: Automated notifications via Resend and Twilio on status changes
 
-### Google Sheets Integration
+### Guest Management
 
-- Bookings from website forms are read from Sheets
-- Reviews from website are read from Sheets
-- Manual bookings are appended to Sheets
-- Status updates are written back to Sheets
+- **Add Guests**: Manually add guest records with full details
+- **Guest Listing**: View all guests with booking history and spending
+- **Filtering**: Filter guests by room type and search by name, email, phone
+- **Guest Deletion**: Delete guests with automatic cleanup of associated bookings and payments
+- **Amount Spent**: Automatically calculated from all bookings (pending, confirmed, checked-in, checked-out)
+
+### Room Management
+
+- **Room Status**: Track available, occupied, maintenance, dirty
+- **Room Assignment**: Assign rooms to bookings with status awareness
+- **Real-time Updates**: Live status updates using Supabase Realtime
 
 ### Notifications
 
-- Real-time notifications using Supabase Realtime
-- Email notifications via Resend (optional)
-- SMS notifications via Twilio (optional)
-- Global notification bell in navbar
+- **Real-time Updates**: Supabase Realtime for instant notifications
+- **Booking Requests**: Accept/decline booking requests directly from notification bell
+- **Email Notifications**: Professional emails via Resend API (optional)
+- **SMS Notifications**: SMS alerts via Twilio (optional)
+- **Global Bell**: Notification bell in navbar with unread count
+
+### Hotel Branding
+
+- **Custom Logo**: Upload hotel logo via Settings page
+- **Hotel Name**: Customize hotel name displayed in sidebar
+- **Storage**: Logo stored in Supabase Storage bucket `hotel-logo`
+- **Cache**: Branding cached locally for fast loading
 
 ### Error Handling
 
@@ -419,12 +431,6 @@ All async operations are wrapped in try-catch blocks with detailed logging:
 - Safe fallbacks for missing credentials
 
 ## Troubleshooting
-
-### Google Sheets not syncing
-
-- Verify service account credentials
-- Check that the service account has access to the Sheets
-- Verify spreadsheet IDs in environment variables
 
 ### Email/SMS not sending
 
@@ -449,7 +455,7 @@ Proprietary - All rights reserved
 
 ## Support
 
-For support, email sahilthakare772@gmail.com
-
-#   H o t e l  
+For support, email tensai.kartik@gmail.com
+#   H o t e l 
+ 
  

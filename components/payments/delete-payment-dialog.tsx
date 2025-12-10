@@ -73,9 +73,12 @@ export function DeletePaymentDialog({ payment, open, onOpenChange, onSuccess }: 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete Payment</DialogTitle>
-          <DialogDescription>
-            Are you sure you want to delete this payment? This action cannot be undone.
+          <DialogTitle className="text-destructive">⚠️ Warning: Delete Payment</DialogTitle>
+          <DialogDescription className="text-base">
+            You are about to permanently delete this payment record. 
+            This action cannot be undone and will remove the payment from the system.
+            <br /><br />
+            Please confirm that you want to proceed with this deletion.
           </DialogDescription>
         </DialogHeader>
         <div className="py-4">

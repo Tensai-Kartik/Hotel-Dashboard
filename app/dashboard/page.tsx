@@ -16,71 +16,46 @@ export default async function DashboardPage() {
     // Check if user has session (demo mode is handled client-side)
     const { data: { session } } = await supabase.auth.getSession()
     
-    // If no session, return default stats (client components will handle demo mode)
-    if (!session) {
-      return (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-3xl font-bold tracking-tight">Dashboard</h1>
-              <p className="text-muted-foreground">
-                Welcome back! Here's an overview of your hotel operations.
-              </p>
-            </div>
-            <CreateBookingButton />
-          </div>
-          <DashboardStats
-            availableRooms={0}
-            totalRooms={0}
-            todaysCheckIns={0}
-            todaysCheckOuts={0}
-            pendingBookings={0}
-          />
-          <div className="grid gap-6 md:grid-cols-2">
-            <Suspense fallback={<DashboardWidgetSkeleton />}>
-              <BookingRequests />
-            </Suspense>
-            <Suspense fallback={<DashboardWidgetSkeleton />}>
-              <RoomStatus />
-            </Suspense>
-          </div>
-          <Suspense fallback={<DashboardWidgetSkeleton />}>
-            <ReservationStats />
-          </Suspense>
-        </div>
-      )
+    // Try to fetch data regardless of session (for demo mode support)
+    let totalRooms = 0
+    let availableRooms = 0
+    let todaysCheckIns = 0
+    let todaysCheckOuts = 0
+    let pendingBookings = 0
+
+    try {
+      // Fetch today's date boundaries
+      const today = new Date()
+      today.setHours(0, 0, 0, 0)
+
+      // Fetch stats (will work if session exists, or fail gracefully)
+      const [roomsResult, checkInsResult, checkOutsResult, bookingsResult] = await Promise.all([
+        supabase.from('rooms').select('id, status'),
+        supabase
+          .from('bookings')
+          .select('id')
+          .eq('checkin', format(today, 'yyyy-MM-dd'))
+          .in('status', ['confirmed', 'checked_in']),
+        supabase
+          .from('bookings')
+          .select('id')
+          .eq('checkout', format(today, 'yyyy-MM-dd'))
+          .in('status', ['checked_in']),
+        supabase
+          .from('bookings')
+          .select('id')
+          .eq('status', 'pending'),
+      ])
+
+      totalRooms = roomsResult.data?.length || 0
+      availableRooms = roomsResult.data?.filter(r => r.status === 'available').length || 0
+      todaysCheckIns = checkInsResult.data?.length || 0
+      todaysCheckOuts = checkOutsResult.data?.length || 0
+      pendingBookings = bookingsResult.data?.length || 0
+    } catch (error) {
+      // If fetching fails (e.g., no session), use defaults - client components will handle demo mode
+      // Silent fail - DashboardStats component will load data client-side if needed
     }
-    
-    // Fetch today's date boundaries
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
-    const tomorrow = new Date(today)
-    tomorrow.setDate(tomorrow.getDate() + 1)
-
-    // Fetch stats
-    const [roomsResult, checkInsResult, checkOutsResult, bookingsResult] = await Promise.all([
-      supabase.from('rooms').select('id, status'),
-      supabase
-        .from('bookings')
-        .select('id')
-        .eq('checkin', format(today, 'yyyy-MM-dd'))
-        .in('status', ['confirmed', 'checked_in']),
-      supabase
-        .from('bookings')
-        .select('id')
-        .eq('checkout', format(today, 'yyyy-MM-dd'))
-        .in('status', ['checked_in']),
-      supabase
-        .from('bookings')
-        .select('id')
-        .eq('status', 'pending'),
-    ])
-
-    const totalRooms = roomsResult.data?.length || 0
-    const availableRooms = roomsResult.data?.filter(r => r.status === 'available').length || 0
-    const todaysCheckIns = checkInsResult.data?.length || 0
-    const todaysCheckOuts = checkOutsResult.data?.length || 0
-    const pendingBookings = bookingsResult.data?.length || 0
 
     return (
       <div className="space-y-6">

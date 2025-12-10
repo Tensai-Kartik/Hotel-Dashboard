@@ -75,9 +75,9 @@ export function AttendanceDialog({ staff, open, onOpenChange }: AttendanceDialog
                   </div>
                 </div>
                 <div className={`px-3 py-1 rounded-full text-sm ${
-                  record.status === 'present' ? 'bg-green-100 text-green-800' :
-                  record.status === 'leave' ? 'bg-blue-100 text-blue-800' :
-                  'bg-red-100 text-red-800'
+                  record.status === 'present' ? 'bg-green-500 text-white dark:bg-green-600' :
+                  record.status === 'leave' ? 'bg-blue-500 text-white dark:bg-blue-600' :
+                  'bg-red-500 text-white dark:bg-red-600'
                 }`}>
                   {record.status}
                 </div>

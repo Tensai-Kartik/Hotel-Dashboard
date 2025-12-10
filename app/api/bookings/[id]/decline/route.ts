@@ -1,5 +1,4 @@
 import { createClient } from '@/lib/supabase/server'
-import { updateBookingStatusInSheets } from '@/lib/sheets'
 import { sendBookingStatusEmail } from '@/lib/email'
 import { sendBookingStatusSMS } from '@/lib/sms'
 import { logError } from '@/lib/utils'
@@ -35,6 +34,8 @@ export async function POST(
       )
     }
 
+    const guest = booking.guest as any
+
     // Update booking status
     const { error: updateError } = await supabase
       .from('bookings')
@@ -55,24 +56,32 @@ export async function POST(
       )
     }
 
-    // Update Google Sheets if sheets_row_id exists
-    if (booking.sheets_row_id) {
-      try {
-        const rowIndex = parseInt(booking.sheets_row_id) || 0
-        if (rowIndex > 0) {
-          await updateBookingStatusInSheets(rowIndex, 'rejected')
-        }
-      } catch (sheetsError) {
-        logError('BOOKING_DECLINE_SHEETS_ERROR', sheetsError, {
-          function: 'POST /api/bookings/[id]/decline',
-          bookingId,
-          sheets_row_id: booking.sheets_row_id,
-        })
+    // Check if this was a website booking - if so, check if guest has other bookings
+    // If guest only has this pending/rejected booking from website, remove the guest
+    if (booking.source === 'website') {
+      const { data: otherBookings } = await supabase
+        .from('bookings')
+        .select('id, status')
+        .eq('guest_id', guest.id)
+        .neq('id', bookingId)
+
+      // If guest has no other accepted bookings, delete the guest
+      const hasAcceptedBookings = otherBookings?.some(b => 
+        ['confirmed', 'checked_in', 'checked_out'].includes(b.status)
+      )
+      
+      if (!hasAcceptedBookings && (!otherBookings || otherBookings.length === 0 || 
+          otherBookings.every(b => ['pending', 'rejected', 'cancelled'].includes(b.status)))) {
+        // Delete guest as they were only created for this website booking
+        await supabase
+          .from('guests')
+          .delete()
+          .eq('id', guest.id)
       }
     }
 
+
     // Send email and SMS notifications
-    const guest = booking.guest as any
     if (guest?.email) {
       try {
         await sendBookingStatusEmail(

@@ -10,6 +10,9 @@ import { useToast } from "@/hooks/use-toast"
 import type { Booking } from "@/types"
 import { Check, X } from "lucide-react"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { DeclineBookingDialog } from "@/components/bookings/decline-booking-dialog"
+import { AssignRoomDialog } from "@/components/bookings/assign-room-dialog"
+import { useRealtime } from "@/lib/use-realtime"
 
 export function BookingRequests() {
   const router = useRouter()
@@ -17,6 +20,8 @@ export function BookingRequests() {
   const [bookings, setBookings] = useState<Booking[]>([])
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState<string | null>(null)
+  const [decliningBooking, setDecliningBooking] = useState<Booking | null>(null)
+  const [assigningRoom, setAssigningRoom] = useState<Booking | null>(null)
 
   useEffect(() => {
     loadBookings()
@@ -25,22 +30,26 @@ export function BookingRequests() {
     return () => clearInterval(interval)
   }, [])
 
+  // Subscribe to real-time updates for bookings
+  useRealtime({
+    table: 'bookings',
+    onInsert: () => loadBookings(),
+    onUpdate: (payload: any) => {
+      // Only reload if status changed to/from pending
+      if (payload.new?.status === 'pending' || payload.old?.status === 'pending') {
+        loadBookings()
+      }
+    },
+    enabled: !isDemoMode(),
+  })
+
   const loadBookings = async () => {
     try {
       setLoading(true)
       
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        // Filter for pending bookings only
-        const pendingBookings = mockData.bookings.filter(
-          (b: any) => b.status === 'pending'
-        ) as Booking[]
-        setBookings(pendingBookings.slice(0, 5))
-        setLoading(false)
-        return
-      }
-
       const supabase = createClient()
+      
+      // Try to load from Supabase first
       const { data, error } = await supabase
         .from('bookings')
         .select(`
@@ -53,9 +62,32 @@ export function BookingRequests() {
         .limit(5)
 
       if (error) throw error
-      setBookings(data || [])
+
+      // If we have data, use it; otherwise fall back to mock if in demo mode
+      if (data && data.length > 0) {
+        setBookings(data)
+      } else if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Filter for pending bookings only
+        const pendingBookings = mockData.bookings.filter(
+          (b: any) => b.status === 'pending'
+        ) as Booking[]
+        setBookings(pendingBookings.slice(0, 5))
+      } else {
+        setBookings([])
+      }
     } catch (error) {
       logError('BOOKING_REQUESTS_LOAD_ERROR', error, { function: 'loadBookings' })
+      // On error, try mock data if in demo mode
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        const pendingBookings = mockData.bookings.filter(
+          (b: any) => b.status === 'pending'
+        ) as Booking[]
+        setBookings(pendingBookings.slice(0, 5))
+      } else {
+        setBookings([])
+      }
     } finally {
       setLoading(false)
     }
@@ -65,8 +97,12 @@ export function BookingRequests() {
     try {
       setProcessing(bookingId)
       
-      if (isDemoMode()) {
-        // In demo mode, just remove from list
+      // Check if this is a demo booking (starts with 'demo-')
+      const booking = bookings.find(b => b.id === bookingId)
+      const isDemoBooking = booking?.id?.startsWith('demo-')
+
+      if (isDemoBooking && isDemoMode()) {
+        // Only handle demo mode for actual demo bookings
         setBookings(bookings.filter(b => b.id !== bookingId))
         toast({
           title: "Success (Demo)",
@@ -76,6 +112,7 @@ export function BookingRequests() {
         return
       }
 
+      // Process real booking from Supabase
       const response = await fetch(`/api/bookings/${bookingId}/accept`, {
         method: 'POST',
       })
@@ -90,6 +127,25 @@ export function BookingRequests() {
         title: "Success",
         description: "Booking has been confirmed and guest has been notified.",
       })
+
+      // Find the booking and open room assignment dialog
+      if (booking) {
+        // Fetch updated booking data with guest and room_type relations
+        const supabase = createClient()
+        const { data: updatedBooking } = await supabase
+          .from('bookings')
+          .select(`
+            *,
+            guest:guests(*),
+            room_type:room_types(*)
+          `)
+          .eq('id', bookingId)
+          .maybeSingle()
+
+        if (updatedBooking) {
+          setAssigningRoom(updatedBooking as Booking)
+        }
+      }
 
       // Remove from list and refresh
       setBookings(bookings.filter(b => b.id !== bookingId))
@@ -109,22 +165,43 @@ export function BookingRequests() {
     }
   }
 
-  const handleDecline = async (bookingId: string) => {
+  const handleRoomAssigned = () => {
+    setAssigningRoom(null)
+    // Reload bookings to refresh the list
+    loadBookings()
+    router.refresh()
+  }
+
+  const handleDeclineClick = (bookingId: string) => {
+    const booking = bookings.find(b => b.id === bookingId)
+    if (booking) {
+      setDecliningBooking(booking)
+    }
+  }
+
+  const handleDeclineConfirm = async () => {
+    if (!decliningBooking) return
+
     try {
-      setProcessing(bookingId)
+      setProcessing(decliningBooking.id)
       
-      if (isDemoMode()) {
-        // In demo mode, just remove from list
-        setBookings(bookings.filter(b => b.id !== bookingId))
+      // Check if this is a demo booking
+      const isDemoBooking = decliningBooking.id?.startsWith('demo-')
+
+      if (isDemoBooking && isDemoMode()) {
+        // Only handle demo mode for actual demo bookings
+        setBookings(bookings.filter(b => b.id !== decliningBooking.id))
         toast({
           title: "Success (Demo)",
           description: "Booking has been declined (demo mode).",
         })
+        setDecliningBooking(null)
         setProcessing(null)
         return
       }
 
-      const response = await fetch(`/api/bookings/${bookingId}/decline`, {
+      // Process real booking from Supabase
+      const response = await fetch(`/api/bookings/${decliningBooking.id}/decline`, {
         method: 'POST',
       })
 
@@ -140,12 +217,14 @@ export function BookingRequests() {
       })
 
       // Remove from list and refresh
-      setBookings(bookings.filter(b => b.id !== bookingId))
+      setBookings(bookings.filter(b => b.id !== decliningBooking.id))
+      setDecliningBooking(null)
+      loadBookings() // Reload to get fresh data
       router.refresh()
     } catch (error) {
       logError('BOOKING_DECLINE_HANDLER_ERROR', error, {
-        function: 'handleDecline',
-        bookingId,
+        function: 'handleDeclineConfirm',
+        bookingId: decliningBooking.id,
       })
       toast({
         title: "Error",
@@ -222,7 +301,7 @@ export function BookingRequests() {
                   <Button
                     size="sm"
                     variant="destructive"
-                    onClick={() => handleDecline(booking.id)}
+                    onClick={() => handleDeclineClick(booking.id)}
                     disabled={processing === booking.id}
                   >
                     <X className="h-4 w-4" />
@@ -233,6 +312,24 @@ export function BookingRequests() {
           </div>
         )}
       </CardContent>
+
+      {decliningBooking && (
+        <DeclineBookingDialog
+          booking={decliningBooking}
+          open={!!decliningBooking}
+          onOpenChange={(open) => !open && setDecliningBooking(null)}
+          onConfirm={handleDeclineConfirm}
+        />
+      )}
+
+      {assigningRoom && (
+        <AssignRoomDialog
+          booking={assigningRoom}
+          open={!!assigningRoom}
+          onOpenChange={(open) => !open && setAssigningRoom(null)}
+          onSuccess={handleRoomAssigned}
+        />
+      )}
     </Card>
   )
 }

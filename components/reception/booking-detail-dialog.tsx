@@ -179,11 +179,15 @@ export function BookingDetailDialog({
               </div>
               <div>
                 <span className="text-muted-foreground">Amount Total:</span>
-                <div className="font-medium">${booking.amount_total || 0}</div>
+                <div className="font-medium">₹{booking.amount_total?.toLocaleString('en-IN') || 0}</div>
               </div>
               <div>
                 <span className="text-muted-foreground">Amount Paid:</span>
-                <div className="font-medium">${booking.amount_paid || 0}</div>
+                <div className="font-medium">₹{booking.amount_paid?.toLocaleString('en-IN') || 0}</div>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Amount Due:</span>
+                <div className="font-medium">₹{booking.amount_due?.toLocaleString('en-IN') || 0}</div>
               </div>
             </div>
           </div>

@@ -55,9 +55,12 @@ export function DeleteStaffDialog({ staff, open, onOpenChange, onSuccess }: Dele
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete Staff Member</DialogTitle>
-          <DialogDescription>
-            Are you sure you want to delete {staff.full_name}? This action cannot be undone.
+          <DialogTitle className="text-destructive">⚠️ Warning: Delete Staff Member</DialogTitle>
+          <DialogDescription className="text-base">
+            You are about to permanently delete staff member <strong>{staff.full_name}</strong>. 
+            This action cannot be undone and will remove all associated data including attendance records.
+            <br /><br />
+            Please confirm that you want to proceed with this deletion.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

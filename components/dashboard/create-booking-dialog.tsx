@@ -25,7 +25,6 @@ import {
 } from "@/components/ui/select"
 import { useToast } from "@/hooks/use-toast"
 import { createClient } from "@/lib/supabase/client"
-import { appendBookingToSheets } from "@/lib/sheets"
 import { logError } from "@/lib/utils"
 import { calculatePricing } from "@/lib/pricing"
 import { format } from "date-fns"
@@ -224,28 +223,6 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
 
       if (bookingError) throw bookingError
 
-      // Append to Google Sheets (optional - don't fail if this errors)
-      try {
-        await appendBookingToSheets({
-          Date: new Date().toLocaleDateString(),
-          'Last name': data.lastName,
-          'Phone Number': data.phone,
-          Time: new Date().toLocaleTimeString(),
-          Checkout: data.checkoutDate,
-          Email: data.email,
-          'First Name': data.firstName,
-          'Room Type': roomType?.name || '',
-          Rooms: data.numberOfRooms.toString(),
-          Address: data.address || '',
-          'Any extra request': data.extraRequest || '',
-          Checkin: data.checkinDate,
-          'How did you hear about us?': data.source || 'manual',
-          Status: 'confirmed',
-        })
-      } catch (sheetsError) {
-        // Log but don't fail the booking creation
-        logError('CREATE_BOOKING_SHEETS_ERROR', sheetsError, { function: 'onSubmit', bookingId: booking?.id })
-      }
 
       toast({
         title: "Success",
@@ -273,7 +250,7 @@ export function CreateBookingDialog({ open, onOpenChange }: CreateBookingDialogP
         <DialogHeader>
           <DialogTitle>Create New Booking</DialogTitle>
           <DialogDescription>
-            Create a manual booking for a guest. This will also be added to Google Sheets.
+            Create a manual booking for a guest.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">

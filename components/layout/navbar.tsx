@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useRouter } from "next/navigation"
-import { Bell, Search, LogOut } from "lucide-react"
+import { Bell, Search, LogOut, Moon, Sun, Check, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { DeclineBookingDialog } from "@/components/bookings/decline-booking-dialog"
+import { AssignRoomDialog } from "@/components/bookings/assign-room-dialog"
 import { Input } from "@/components/ui/input"
 import {
   DropdownMenu,
@@ -18,15 +20,25 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useToast } from "@/hooks/use-toast"
 import { logError } from "@/lib/utils"
 import { format } from "date-fns"
+import { useTheme } from "next-themes"
 
 export function Navbar() {
   const router = useRouter()
   const { toast } = useToast()
+  const { theme, setTheme } = useTheme()
+  const [mounted, setMounted] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
   const [user, setUser] = useState<any>(null)
   const [profile, setProfile] = useState<any>(null)
   const [notifications, setNotifications] = useState<any[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
+  const [processingBooking, setProcessingBooking] = useState<string | null>(null)
+  const [decliningBooking, setDecliningBooking] = useState<any>(null)
+  const [assigningRoom, setAssigningRoom] = useState<any>(null)
+
+  useEffect(() => {
+    setMounted(true)
+  }, [])
 
   useEffect(() => {
     const timer = setInterval(() => setCurrentTime(new Date()), 1000)
@@ -143,6 +155,147 @@ export function Navbar() {
     }
   }
 
+  const handleAcceptBooking = async (bookingId: string) => {
+    try {
+      setProcessingBooking(bookingId)
+      const response = await fetch(`/api/bookings/${bookingId}/accept`, {
+        method: 'POST',
+      })
+
+      if (!response.ok) {
+        const result = await response.json()
+        throw new Error(result.error || 'Failed to accept booking')
+      }
+
+      const result = await response.json()
+
+      toast({
+        title: "Success",
+        description: "Booking has been confirmed.",
+      })
+
+      // Remove from notifications
+      setNotifications(notifications.filter(n => n.related_id !== bookingId || n.type !== 'booking'))
+      loadNotifications()
+      
+      // Load booking details and show room assignment dialog
+      const supabase = createClient()
+      const { data: booking } = await supabase
+        .from('bookings')
+        .select(`
+          *,
+          guest:guests(*),
+          room_type:room_types(*)
+        `)
+        .eq('id', bookingId)
+        .maybeSingle()
+
+      if (booking) {
+        setAssigningRoom(booking)
+      }
+
+      router.refresh()
+    } catch (error) {
+      logError('NOTIFICATION_ACCEPT_ERROR', error, { bookingId: bookingId })
+      toast({
+        title: "Error",
+        description: "Failed to accept booking. Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setProcessingBooking(null)
+    }
+  }
+
+  const handleDeclineBookingClick = async (bookingId: string) => {
+    try {
+      // Check if this is a demo booking
+      const isDemoBooking = bookingId?.startsWith('demo-')
+      if (isDemoBooking && isDemoMode()) {
+        toast({
+          title: "Demo Mode",
+          description: "This is a demo booking. Real bookings will be processed normally.",
+        })
+        return
+      }
+
+      // Load booking details for the dialog
+      const supabase = createClient()
+      const { data: booking } = await supabase
+        .from('bookings')
+        .select(`
+          *,
+          guest:guests(*),
+          room_type:room_types(*)
+        `)
+        .eq('id', bookingId)
+        .maybeSingle()
+
+      if (booking) {
+        setDecliningBooking(booking)
+      }
+    } catch (error) {
+      logError('LOAD_BOOKING_FOR_DECLINE_ERROR', error, { bookingId })
+      toast({
+        title: "Error",
+        description: "Failed to load booking details.",
+        variant: "destructive",
+      })
+    }
+  }
+
+  const handleDeclineBookingConfirm = async () => {
+    if (!decliningBooking) return
+
+    try {
+      // Check if this is a demo booking
+      const isDemoBooking = decliningBooking.id?.startsWith('demo-')
+      if (isDemoBooking && isDemoMode()) {
+        toast({
+          title: "Demo Mode",
+          description: "This is a demo booking. Real bookings will be processed normally.",
+        })
+        setDecliningBooking(null)
+        return
+      }
+
+      setProcessingBooking(decliningBooking.id)
+      const response = await fetch(`/api/bookings/${decliningBooking.id}/decline`, {
+        method: 'POST',
+      })
+
+      if (!response.ok) {
+        const result = await response.json()
+        throw new Error(result.error || 'Failed to decline booking')
+      }
+
+      toast({
+        title: "Success",
+        description: "Booking has been declined and guest has been removed from database.",
+      })
+
+      // Remove from notifications
+      setNotifications(notifications.filter(n => n.related_id !== decliningBooking.id || n.type !== 'booking'))
+      setDecliningBooking(null)
+      loadNotifications()
+      router.refresh()
+    } catch (error) {
+      logError('NOTIFICATION_DECLINE_ERROR', error, { bookingId: decliningBooking.id })
+      toast({
+        title: "Error",
+        description: "Failed to decline booking. Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setProcessingBooking(null)
+    }
+  }
+
+  const handleRoomAssigned = () => {
+    setAssigningRoom(null)
+    router.refresh()
+  }
+
   const initials = profile?.full_name
     ? profile.full_name.split(' ').map((n: string) => n[0]).join('').toUpperCase()
     : user?.email?.substring(0, 2).toUpperCase() || 'U'
@@ -160,10 +313,23 @@ export function Navbar() {
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-3">
           <div className="text-sm text-muted-foreground">
             {format(currentTime, "PPP 'at' p")}
           </div>
+
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            aria-label="Toggle theme"
+          >
+            {mounted && theme === 'dark' ? (
+              <Sun className="h-5 w-5" />
+            ) : (
+              <Moon className="h-5 w-5" />
+            )}
+          </Button>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -185,21 +351,43 @@ export function Navbar() {
                 </div>
               ) : (
                 notifications.map((notif) => (
-                  <DropdownMenuItem 
-                    key={notif.id} 
-                    className="flex flex-col items-start p-3 cursor-pointer"
-                    onClick={() => {
-                      if (notif.type === 'booking' && notif.related_id) {
-                        router.push('/dashboard')
-                      }
-                    }}
-                  >
+                  <div key={notif.id} className="p-3 border-b last:border-b-0">
                     <div className="font-medium">{notif.title}</div>
                     <div className="text-xs text-muted-foreground">{notif.message}</div>
-                    <div className="text-xs text-muted-foreground mt-1">
+                    <div className="text-xs text-muted-foreground mt-1 mb-2">
                       {format(new Date(notif.created_at), 'MMM dd, hh:mm a')}
                     </div>
-                  </DropdownMenuItem>
+                    {notif.type === 'booking' && notif.related_id && (
+                      <div className="flex gap-2 mt-2">
+                        <Button
+                          size="sm"
+                          variant="default"
+                          className="flex-1 h-7 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleAcceptBooking(notif.related_id)
+                          }}
+                          disabled={processingBooking === notif.related_id}
+                        >
+                          <Check className="h-3 w-3 mr-1" />
+                          Accept
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="flex-1 h-7 text-xs"
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleDeclineBookingClick(notif.related_id)
+                          }}
+                          disabled={processingBooking === notif.related_id}
+                        >
+                          <X className="h-3 w-3 mr-1" />
+                          Decline
+                        </Button>
+                      </div>
+                    )}
+                  </div>
                 ))
               )}
             </DropdownMenuContent>
@@ -234,6 +422,24 @@ export function Navbar() {
           </DropdownMenu>
         </div>
       </div>
+
+      {decliningBooking && (
+        <DeclineBookingDialog
+          booking={decliningBooking}
+          open={!!decliningBooking}
+          onOpenChange={(open) => !open && setDecliningBooking(null)}
+          onConfirm={handleDeclineBookingConfirm}
+        />
+      )}
+
+      {assigningRoom && (
+        <AssignRoomDialog
+          booking={assigningRoom}
+          open={!!assigningRoom}
+          onOpenChange={(open) => !open && setAssigningRoom(null)}
+          onSuccess={handleRoomAssigned}
+        />
+      )}
     </header>
   )
 }

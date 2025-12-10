@@ -19,7 +19,7 @@ import {
   Cell,
   ResponsiveContainer,
 } from "recharts"
-import { format, subWeeks, subMonths, startOfMonth, endOfMonth } from "date-fns"
+import { format, subWeeks, subMonths, subYears, startOfMonth, endOfMonth, startOfYear } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import type { Booking, Payment } from "@/types"
 
@@ -31,7 +31,7 @@ export default function ReportsPage() {
   const [channelData, setChannelData] = useState<any[]>([])
   const [paymentMethodData, setPaymentMethodData] = useState<any[]>([])
   const [roomTypeData, setRoomTypeData] = useState<any[]>([])
-  const [period, setPeriod] = useState<"month" | "week">("month")
+  const [period, setPeriod] = useState<"month" | "week" | "year">("month")
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
@@ -42,21 +42,17 @@ export default function ReportsPage() {
     try {
       setLoading(true)
 
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        const bookings = mockData.bookings as Booking[]
-        const payments = mockData.payments as Payment[]
-        await processAnalyticsData(bookings, payments, mockData.roomTypes)
-        return
-      }
-
       const supabase = createClient()
 
       const startDate =
         period === "month"
           ? format(startOfMonth(subMonths(new Date(), 5)), "yyyy-MM-dd")
+          : period === "year"
+          ? format(startOfYear(subYears(new Date(), 1)), "yyyy-MM-dd")
           : format(subWeeks(new Date(), 7), "yyyy-MM-dd")
-      const endDate = format(endOfMonth(new Date()), "yyyy-MM-dd")
+      const endDate = period === "year"
+        ? format(endOfMonth(new Date()), "yyyy-MM-dd")
+        : format(endOfMonth(new Date()), "yyyy-MM-dd")
 
       const { data: bookingsData, error: bookingsError } = await supabase
         .from("bookings")
@@ -83,9 +79,20 @@ export default function ReportsPage() {
       const payments = (paymentsData || []) as Payment[]
       const roomTypes = roomTypesData || []
 
-      await processAnalyticsData(bookings, payments, roomTypes)
+      // If no data and in demo mode, use mock data
+      if ((bookings.length === 0 && payments.length === 0) && isDemoMode()) {
+        const mockData = generateMockData()
+        await processAnalyticsData(mockData.bookings as Booking[], mockData.payments as Payment[], mockData.roomTypes)
+      } else {
+        await processAnalyticsData(bookings, payments, roomTypes)
+      }
     } catch (error) {
       logError("REPORTS_LOAD_ERROR", error, { function: "loadReports" })
+      // If error and in demo mode, use mock data
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        await processAnalyticsData(mockData.bookings as Booking[], mockData.payments as Payment[], mockData.roomTypes)
+      }
       setLoading(false)
     }
   }
@@ -115,6 +122,8 @@ export default function ReportsPage() {
       const key =
         period === "month"
           ? format(checkinDate, "MMM yyyy")
+          : period === "year"
+          ? format(checkinDate, "MMM yyyy")
           : format(checkinDate, "MMM dd")
       revenueMap.set(key, (revenueMap.get(key) || 0) + (booking.amount_total || 0))
     })
@@ -141,6 +150,8 @@ export default function ReportsPage() {
         date.setDate(date.getDate() + i)
         const key =
           period === "month"
+            ? format(date, "MMM yyyy")
+            : period === "year"
             ? format(date, "MMM yyyy")
             : format(date, "MMM dd")
         const existing = occupancyMap.get(key) || { occupied: 0, total: totalRooms }
@@ -229,8 +240,9 @@ export default function ReportsPage() {
             </div>
             <Tabs value={period} onValueChange={(v) => setPeriod(v as typeof period)}>
               <TabsList>
-                <TabsTrigger value="month">Month</TabsTrigger>
                 <TabsTrigger value="week">Week</TabsTrigger>
+                <TabsTrigger value="month">Month</TabsTrigger>
+                <TabsTrigger value="year">Year</TabsTrigger>
               </TabsList>
             </Tabs>
           </div>

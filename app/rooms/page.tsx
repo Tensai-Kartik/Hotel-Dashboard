@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -29,12 +29,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { MoreHorizontal, Plus, Search, Edit, Trash2 } from "lucide-react"
+import { MoreHorizontal, Plus, Search, Edit, Trash2, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
+import React from "react"
 import { AddRoomDialog } from "@/components/rooms/add-room-dialog"
 import { EditRoomDialog } from "@/components/rooms/edit-room-dialog"
 import { DeleteRoomDialog } from "@/components/rooms/delete-room-dialog"
 import type { Room } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useRealtime } from "@/lib/use-realtime"
 
 export default function RoomsPage() {
   const { toast } = useToast()
@@ -44,14 +46,73 @@ export default function RoomsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [roomTypeFilter, setRoomTypeFilter] = useState<string>("all")
+  const [sortField, setSortField] = useState<keyof Room | "">("")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc")
   const [addingRoom, setAddingRoom] = useState(false)
   const [editingRoom, setEditingRoom] = useState<any>(null)
   const [deletingRoom, setDeletingRoom] = useState<any>(null)
+
+  const handleSort = (field: keyof Room) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      setSortField(field)
+      setSortDirection("asc")
+    }
+  }
+
+  const SortIcon = ({ field }: { field: keyof Room }) => {
+    if (sortField !== field) return <ArrowUpDown className="h-4 w-4 ml-1" />
+    return sortDirection === "asc" ? (
+      <ArrowUp className="h-4 w-4 ml-1" />
+    ) : (
+      <ArrowDown className="h-4 w-4 ml-1" />
+    )
+  }
+
+  const sortedRooms = useMemo(() => {
+    if (!sortField) return rooms
+
+    const sorted = [...rooms]
+    sorted.sort((a, b) => {
+      let aVal = (a as any)[sortField]
+      let bVal = (b as any)[sortField]
+
+      // Handle nested room_type
+      if (sortField === "room_type_id" && a.room_type && b.room_type) {
+        aVal = (a.room_type as any)?.name || ""
+        bVal = (b.room_type as any)?.name || ""
+      }
+
+      if (aVal === null || aVal === undefined) return 1
+      if (bVal === null || bVal === undefined) return -1
+
+      if (typeof aVal === "string" && typeof bVal === "string") {
+        return sortDirection === "asc"
+          ? aVal.localeCompare(bVal)
+          : bVal.localeCompare(aVal)
+      }
+
+      if (typeof aVal === "number" && typeof bVal === "number") {
+        return sortDirection === "asc" ? aVal - bVal : bVal - aVal
+      }
+
+      return 0
+    })
+    return sorted
+  }, [rooms, sortField, sortDirection])
 
   useEffect(() => {
     loadRooms()
     loadRoomTypes()
   }, [])
+
+  useEffect(() => {
+    // Reload when filters change
+    if (!loading) {
+      loadRooms()
+    }
+  }, [statusFilter, roomTypeFilter, searchQuery])
 
   const loadRoomTypes = async () => {
     try {
@@ -79,15 +140,9 @@ export default function RoomsPage() {
     try {
       setLoading(true)
       
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        setRooms(mockData.rooms as Room[])
-        setLoading(false)
-        return
-      }
-      
       const supabase = createClient()
       
+      // Always load all rooms first, then filter client-side for demo data
       let query = supabase
         .from('rooms')
         .select(`
@@ -96,29 +151,68 @@ export default function RoomsPage() {
         `)
         .order('room_number')
 
+      const { data, error } = await query
+
+      let roomsData: Room[] = []
+
+      // Check if we need to use mock data
+      if (error || !data || data.length === 0) {
+        if (isDemoMode()) {
+          const mockData = generateMockData()
+          roomsData = mockData.rooms as Room[]
+        } else if (data) {
+          roomsData = data
+        }
+      } else {
+        roomsData = data
+      }
+
+      // Apply filters client-side (works for both Supabase and mock data)
+      let filteredRooms = roomsData
+
       if (statusFilter !== "all") {
-        query = query.eq('status', statusFilter)
+        filteredRooms = filteredRooms.filter(r => r.status === statusFilter)
       }
 
       if (roomTypeFilter !== "all") {
-        query = query.eq('room_type_id', roomTypeFilter)
+        filteredRooms = filteredRooms.filter(r => {
+          const roomTypeId = (r as any).room_type_id || (r.room_type as any)?.id
+          return roomTypeId === roomTypeFilter
+        })
       }
 
       if (searchQuery) {
-        query = query.ilike('room_number', `%${searchQuery}%`)
+        const searchLower = searchQuery.toLowerCase()
+        filteredRooms = filteredRooms.filter(r => 
+          r.room_number?.toLowerCase().includes(searchLower)
+        )
       }
 
-      const { data, error } = await query
-
-      if (error) throw error
-      setRooms(data || [])
+      setRooms(filteredRooms)
     } catch (error) {
       logError('ROOMS_LOAD_ERROR', error, { function: 'loadRooms' })
-      toast({
-        title: "Error",
-        description: "Failed to load rooms. Please refresh the page.",
-        variant: "destructive",
-      })
+      // Try to load mock data if error
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        let filtered = mockData.rooms as Room[]
+        if (statusFilter !== "all") {
+          filtered = filtered.filter(r => r.status === statusFilter)
+        }
+        if (roomTypeFilter !== "all") {
+          filtered = filtered.filter(r => (r as any).room_type_id === roomTypeFilter)
+        }
+        if (searchQuery) {
+          const searchLower = searchQuery.toLowerCase()
+          filtered = filtered.filter(r => r.room_number?.toLowerCase().includes(searchLower))
+        }
+        setRooms(filtered)
+      } else {
+        toast({
+          title: "Error",
+          description: "Failed to load rooms. Please refresh the page.",
+          variant: "destructive",
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -133,12 +227,12 @@ export default function RoomsPage() {
 
   const getStatusBadge = (status: string) => {
     const variants: Record<string, string> = {
-      available: "bg-green-100 text-green-800",
-      occupied: "bg-blue-100 text-blue-800",
-      maintenance: "bg-yellow-100 text-yellow-800",
-      dirty: "bg-red-100 text-red-800",
+      available: "bg-green-500 text-white dark:bg-green-600",
+      occupied: "bg-blue-500 text-white dark:bg-blue-600",
+      maintenance: "bg-yellow-500 text-white dark:bg-yellow-600",
+      dirty: "bg-red-500 text-white dark:bg-red-600",
     }
-    return variants[status] || "bg-gray-100 text-gray-800"
+    return variants[status] || "bg-gray-500 text-white dark:bg-gray-600"
   }
 
   return (
@@ -158,14 +252,8 @@ export default function RoomsPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex flex-col gap-4">
-            <div>
-              <CardTitle>Room Inventory</CardTitle>
-              <CardDescription>
-                View and manage all rooms
-              </CardDescription>
-            </div>
-            <div className="flex flex-col md:flex-row gap-2">
+          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
+            <div className="flex flex-col md:flex-row gap-2 flex-1">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -208,7 +296,7 @@ export default function RoomsPage() {
             <div className="text-center py-8 text-muted-foreground">
               Loading rooms...
             </div>
-          ) : rooms.length === 0 ? (
+          ) : sortedRooms.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No rooms found. {searchQuery && "Try adjusting your search."}
             </div>
@@ -217,16 +305,40 @@ export default function RoomsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Room Number</TableHead>
+                    <TableHead>
+                      <button
+                        onClick={() => handleSort("room_number" as keyof Room)}
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Room Number
+                        <SortIcon field={"room_number" as keyof Room} />
+                      </button>
+                    </TableHead>
                     <TableHead>Room Type</TableHead>
-                    <TableHead>Floor</TableHead>
-                    <TableHead>Status</TableHead>
+                    <TableHead>
+                      <button
+                        onClick={() => handleSort("floor" as keyof Room)}
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Floor
+                        <SortIcon field={"floor" as keyof Room} />
+                      </button>
+                    </TableHead>
+                    <TableHead>
+                      <button
+                        onClick={() => handleSort("status" as keyof Room)}
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Status
+                        <SortIcon field={"status" as keyof Room} />
+                      </button>
+                    </TableHead>
                     <TableHead>Price/Day</TableHead>
                     <TableHead className="w-[100px]">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rooms.map((room) => (
+                  {sortedRooms.map((room) => (
                     <TableRow key={room.id}>
                       <TableCell className="font-medium">{room.room_number}</TableCell>
                       <TableCell>

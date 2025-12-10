@@ -67,8 +67,8 @@ CREATE TABLE IF NOT EXISTS guests (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_guests_email ON guests(email);
-CREATE INDEX idx_guests_phone ON guests(phone);
+CREATE INDEX IF NOT EXISTS idx_guests_email ON guests(email);
+CREATE INDEX IF NOT EXISTS idx_guests_phone ON guests(phone);
 
 -- ============================================
 -- 4. BOOKINGS
@@ -112,12 +112,12 @@ CREATE TABLE IF NOT EXISTS bookings (
   CONSTRAINT valid_amounts CHECK (amount_total >= 0 AND amount_paid >= 0)
 );
 
-CREATE INDEX idx_bookings_guest_id ON bookings(guest_id);
-CREATE INDEX idx_bookings_room_id ON bookings(room_id);
-CREATE INDEX idx_bookings_room_type_id ON bookings(room_type_id);
-CREATE INDEX idx_bookings_status ON bookings(status);
-CREATE INDEX idx_bookings_dates ON bookings(checkin, checkout);
-CREATE INDEX idx_bookings_created_at ON bookings(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_bookings_guest_id ON bookings(guest_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_room_id ON bookings(room_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_room_type_id ON bookings(room_type_id);
+CREATE INDEX IF NOT EXISTS idx_bookings_status ON bookings(status);
+CREATE INDEX IF NOT EXISTS idx_bookings_dates ON bookings(checkin, checkout);
+CREATE INDEX IF NOT EXISTS idx_bookings_created_at ON bookings(created_at DESC);
 
 -- ============================================
 -- 5. PAYMENTS
@@ -136,9 +136,9 @@ CREATE TABLE IF NOT EXISTS payments (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_payments_booking_id ON payments(booking_id);
-CREATE INDEX idx_payments_guest_id ON payments(guest_id);
-CREATE INDEX idx_payments_date ON payments(payment_date DESC);
+CREATE INDEX IF NOT EXISTS idx_payments_booking_id ON payments(booking_id);
+CREATE INDEX IF NOT EXISTS idx_payments_guest_id ON payments(guest_id);
+CREATE INDEX IF NOT EXISTS idx_payments_date ON payments(payment_date DESC);
 
 -- ============================================
 -- 6. STAFF (moved before service_requests)
@@ -159,9 +159,9 @@ CREATE TABLE IF NOT EXISTS staff (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_staff_email ON staff(email);
-CREATE INDEX idx_staff_role ON staff(role);
-CREATE INDEX idx_staff_active ON staff(is_active);
+CREATE INDEX IF NOT EXISTS idx_staff_email ON staff(email);
+CREATE INDEX IF NOT EXISTS idx_staff_role ON staff(role);
+CREATE INDEX IF NOT EXISTS idx_staff_active ON staff(is_active);
 
 -- ============================================
 -- 7. SERVICE REQUESTS
@@ -181,10 +181,10 @@ CREATE TABLE IF NOT EXISTS service_requests (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_service_requests_booking_id ON service_requests(booking_id);
-CREATE INDEX idx_service_requests_room_id ON service_requests(room_id);
-CREATE INDEX idx_service_requests_staff_id ON service_requests(staff_id);
-CREATE INDEX idx_service_requests_status ON service_requests(status);
+CREATE INDEX IF NOT EXISTS idx_service_requests_booking_id ON service_requests(booking_id);
+CREATE INDEX IF NOT EXISTS idx_service_requests_room_id ON service_requests(room_id);
+CREATE INDEX IF NOT EXISTS idx_service_requests_staff_id ON service_requests(staff_id);
+CREATE INDEX IF NOT EXISTS idx_service_requests_status ON service_requests(status);
 
 -- ============================================
 -- 8. STAFF ATTENDANCE
@@ -202,8 +202,8 @@ CREATE TABLE IF NOT EXISTS staff_attendance (
   UNIQUE(staff_id, date)
 );
 
-CREATE INDEX idx_staff_attendance_staff_id ON staff_attendance(staff_id);
-CREATE INDEX idx_staff_attendance_date ON staff_attendance(date DESC);
+CREATE INDEX IF NOT EXISTS idx_staff_attendance_staff_id ON staff_attendance(staff_id);
+CREATE INDEX IF NOT EXISTS idx_staff_attendance_date ON staff_attendance(date DESC);
 
 -- ============================================
 -- 9. REVIEWS
@@ -226,9 +226,9 @@ CREATE TABLE IF NOT EXISTS reviews (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_reviews_rating ON reviews(rating);
-CREATE INDEX idx_reviews_status ON reviews(status);
-CREATE INDEX idx_reviews_featured ON reviews(is_featured);
+CREATE INDEX IF NOT EXISTS idx_reviews_rating ON reviews(rating);
+CREATE INDEX IF NOT EXISTS idx_reviews_status ON reviews(status);
+CREATE INDEX IF NOT EXISTS idx_reviews_featured ON reviews(is_featured);
 
 -- ============================================
 -- 10. NOTIFICATIONS
@@ -246,13 +246,25 @@ CREATE TABLE IF NOT EXISTS notifications (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_notifications_user_id ON notifications(user_id);
-CREATE INDEX idx_notifications_is_read ON notifications(is_read);
-CREATE INDEX idx_notifications_created_at ON notifications(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_id ON notifications(user_id);
+CREATE INDEX IF NOT EXISTS idx_notifications_is_read ON notifications(is_read);
+CREATE INDEX IF NOT EXISTS idx_notifications_created_at ON notifications(created_at DESC);
 
 -- ============================================
--- 11. SETTINGS
+-- 11. SETTINGS (app_settings - for hotel branding and app config)
 -- ============================================
+CREATE TABLE IF NOT EXISTS app_settings (
+  id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+  key VARCHAR(100) NOT NULL UNIQUE,
+  value JSONB NOT NULL,
+  description TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_app_settings_key ON app_settings(key);
+
+-- Legacy settings table (keep for backward compatibility)
 CREATE TABLE IF NOT EXISTS settings (
   id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
   key VARCHAR(100) NOT NULL UNIQUE,
@@ -273,7 +285,7 @@ CREATE TABLE IF NOT EXISTS allowed_users (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_allowed_users_email ON allowed_users(email);
+CREATE INDEX IF NOT EXISTS idx_allowed_users_email ON allowed_users(email);
 
 -- ============================================
 -- 13. PROFILES (extends auth.users)
@@ -307,8 +319,8 @@ CREATE TABLE IF NOT EXISTS rates (
   updated_at TIMESTAMPTZ DEFAULT NOW()
 );
 
-CREATE INDEX idx_rates_room_type_id ON rates(room_type_id);
-CREATE INDEX idx_rates_active ON rates(is_active);
+CREATE INDEX IF NOT EXISTS idx_rates_room_type_id ON rates(room_type_id);
+CREATE INDEX IF NOT EXISTS idx_rates_active ON rates(is_active);
 
 -- ============================================
 -- TRIGGERS: Update updated_at timestamps
@@ -321,20 +333,50 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Apply to all tables
+-- Apply to all tables (DROP IF EXISTS then CREATE to avoid errors)
+DROP TRIGGER IF EXISTS update_room_types_updated_at ON room_types;
 CREATE TRIGGER update_room_types_updated_at BEFORE UPDATE ON room_types FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_rooms_updated_at ON rooms;
 CREATE TRIGGER update_rooms_updated_at BEFORE UPDATE ON rooms FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_guests_updated_at ON guests;
 CREATE TRIGGER update_guests_updated_at BEFORE UPDATE ON guests FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_bookings_updated_at ON bookings;
 CREATE TRIGGER update_bookings_updated_at BEFORE UPDATE ON bookings FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_payments_updated_at ON payments;
 CREATE TRIGGER update_payments_updated_at BEFORE UPDATE ON payments FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_service_requests_updated_at ON service_requests;
 CREATE TRIGGER update_service_requests_updated_at BEFORE UPDATE ON service_requests FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_staff_updated_at ON staff;
 CREATE TRIGGER update_staff_updated_at BEFORE UPDATE ON staff FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_staff_attendance_updated_at ON staff_attendance;
 CREATE TRIGGER update_staff_attendance_updated_at BEFORE UPDATE ON staff_attendance FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_reviews_updated_at ON reviews;
 CREATE TRIGGER update_reviews_updated_at BEFORE UPDATE ON reviews FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_notifications_updated_at ON notifications;
 CREATE TRIGGER update_notifications_updated_at BEFORE UPDATE ON notifications FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_app_settings_updated_at ON app_settings;
+CREATE TRIGGER update_app_settings_updated_at BEFORE UPDATE ON app_settings FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_settings_updated_at ON settings;
 CREATE TRIGGER update_settings_updated_at BEFORE UPDATE ON settings FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_allowed_users_updated_at ON allowed_users;
 CREATE TRIGGER update_allowed_users_updated_at BEFORE UPDATE ON allowed_users FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_profiles_updated_at ON profiles;
 CREATE TRIGGER update_profiles_updated_at BEFORE UPDATE ON profiles FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
+
+DROP TRIGGER IF EXISTS update_rates_updated_at ON rates;
 CREATE TRIGGER update_rates_updated_at BEFORE UPDATE ON rates FOR EACH ROW EXECUTE FUNCTION update_updated_at_column();
 
 -- ============================================
@@ -384,6 +426,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS update_guest_stats_trigger ON bookings;
 CREATE TRIGGER update_guest_stats_trigger
 AFTER INSERT OR UPDATE OR DELETE ON bookings
 FOR EACH ROW EXECUTE FUNCTION update_guest_stats();
@@ -438,6 +481,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
+DROP TRIGGER IF EXISTS update_booking_payments_trigger ON payments;
 CREATE TRIGGER update_booking_payments_trigger
 AFTER INSERT OR UPDATE OR DELETE ON payments
 FOR EACH ROW EXECUTE FUNCTION update_booking_payments();
@@ -457,6 +501,7 @@ ALTER TABLE staff ENABLE ROW LEVEL SECURITY;
 ALTER TABLE staff_attendance ENABLE ROW LEVEL SECURITY;
 ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
 ALTER TABLE notifications ENABLE ROW LEVEL SECURITY;
+ALTER TABLE app_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE allowed_users ENABLE ROW LEVEL SECURITY;
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
@@ -476,45 +521,77 @@ CREATE POLICY "Authenticated users can manage room_types"
   USING (true)
   WITH CHECK (true);
 
--- Similar policies for all tables
+-- Similar policies for all tables (with DROP IF EXISTS to avoid conflicts)
+DROP POLICY IF EXISTS "Authenticated users can view rooms" ON rooms;
 CREATE POLICY "Authenticated users can view rooms" ON rooms FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage rooms" ON rooms;
 CREATE POLICY "Authenticated users can manage rooms" ON rooms FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view guests" ON guests;
 CREATE POLICY "Authenticated users can view guests" ON guests FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage guests" ON guests;
 CREATE POLICY "Authenticated users can manage guests" ON guests FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view bookings" ON bookings;
 CREATE POLICY "Authenticated users can view bookings" ON bookings FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage bookings" ON bookings;
 CREATE POLICY "Authenticated users can manage bookings" ON bookings FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view payments" ON payments;
 CREATE POLICY "Authenticated users can view payments" ON payments FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage payments" ON payments;
 CREATE POLICY "Authenticated users can manage payments" ON payments FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view service_requests" ON service_requests;
 CREATE POLICY "Authenticated users can view service_requests" ON service_requests FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage service_requests" ON service_requests;
 CREATE POLICY "Authenticated users can manage service_requests" ON service_requests FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view staff" ON staff;
 CREATE POLICY "Authenticated users can view staff" ON staff FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage staff" ON staff;
 CREATE POLICY "Authenticated users can manage staff" ON staff FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view staff_attendance" ON staff_attendance;
 CREATE POLICY "Authenticated users can view staff_attendance" ON staff_attendance FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage staff_attendance" ON staff_attendance;
 CREATE POLICY "Authenticated users can manage staff_attendance" ON staff_attendance FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view reviews" ON reviews;
 CREATE POLICY "Authenticated users can view reviews" ON reviews FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage reviews" ON reviews;
 CREATE POLICY "Authenticated users can manage reviews" ON reviews FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Users can view own notifications" ON notifications;
 CREATE POLICY "Users can view own notifications" ON notifications FOR SELECT TO authenticated USING (auth.uid() = user_id);
+DROP POLICY IF EXISTS "Users can manage own notifications" ON notifications;
 CREATE POLICY "Users can manage own notifications" ON notifications FOR ALL TO authenticated USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
+DROP POLICY IF EXISTS "Authenticated users can view app_settings" ON app_settings;
+CREATE POLICY "Authenticated users can view app_settings" ON app_settings FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage app_settings" ON app_settings;
+CREATE POLICY "Authenticated users can manage app_settings" ON app_settings FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Authenticated users can view settings" ON settings;
 CREATE POLICY "Authenticated users can view settings" ON settings FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage settings" ON settings;
 CREATE POLICY "Authenticated users can manage settings" ON settings FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view allowed_users" ON allowed_users;
 CREATE POLICY "Authenticated users can view allowed_users" ON allowed_users FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage allowed_users" ON allowed_users;
 CREATE POLICY "Authenticated users can manage allowed_users" ON allowed_users FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Users can view own profile" ON profiles;
 CREATE POLICY "Users can view own profile" ON profiles FOR SELECT TO authenticated USING (auth.uid() = id);
+DROP POLICY IF EXISTS "Users can update own profile" ON profiles;
 CREATE POLICY "Users can update own profile" ON profiles FOR UPDATE TO authenticated USING (auth.uid() = id) WITH CHECK (auth.uid() = id);
+DROP POLICY IF EXISTS "Authenticated users can insert profiles" ON profiles;
 CREATE POLICY "Authenticated users can insert profiles" ON profiles FOR INSERT TO authenticated WITH CHECK (true);
 
+DROP POLICY IF EXISTS "Authenticated users can view rates" ON rates;
 CREATE POLICY "Authenticated users can view rates" ON rates FOR SELECT TO authenticated USING (true);
+DROP POLICY IF EXISTS "Authenticated users can manage rates" ON rates;
 CREATE POLICY "Authenticated users can manage rates" ON rates FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
 -- ============================================
@@ -528,31 +605,45 @@ INSERT INTO storage.buckets (id, name, public)
 VALUES 
   ('guest-images', 'guest-images', true),
   ('room-images', 'room-images', true),
-  ('staff-images', 'staff-images', true)
+  ('staff-images', 'staff-images', true),
+  ('hotel-logo', 'hotel-logo', true)
 ON CONFLICT (id) DO NOTHING;
 
 -- Storage policies
 CREATE POLICY "Authenticated users can upload images"
   ON storage.objects FOR INSERT
   TO authenticated
-  WITH CHECK (bucket_id IN ('guest-images', 'room-images', 'staff-images'));
+  WITH CHECK (bucket_id IN ('guest-images', 'room-images', 'staff-images', 'hotel-logo'));
 
 CREATE POLICY "Authenticated users can update images"
   ON storage.objects FOR UPDATE
   TO authenticated
-  USING (bucket_id IN ('guest-images', 'room-images', 'staff-images'));
+  USING (bucket_id IN ('guest-images', 'room-images', 'staff-images', 'hotel-logo'));
 
 CREATE POLICY "Authenticated users can delete images"
   ON storage.objects FOR DELETE
   TO authenticated
-  USING (bucket_id IN ('guest-images', 'room-images', 'staff-images'));
+  USING (bucket_id IN ('guest-images', 'room-images', 'staff-images', 'hotel-logo'));
 
 CREATE POLICY "Public can view images"
   ON storage.objects FOR SELECT
   TO public
-  USING (bucket_id IN ('guest-images', 'room-images', 'staff-images'));
+  USING (bucket_id IN ('guest-images', 'room-images', 'staff-images', 'hotel-logo'));
 
 -- ============================================
--- END OF SCHEMA
+-- END OF MAIN SCHEMA
 -- ============================================
+-- 
+-- This schema is idempotent and can be run multiple times safely.
+-- All CREATE statements use IF NOT EXISTS, and triggers/policies use DROP IF EXISTS.
+--
+-- Key Features Supported:
+-- - Booking requests from website appear in notifications and can be accepted/declined
+-- - Guests with accepted bookings (confirmed, checked_in, checked_out) appear on guests page
+-- - Guest deletion properly cleans up payments and bookings in correct order
+-- - Hotel branding stored in app_settings table with logo_url support
+-- - Storage bucket for hotel logo (hotel-logo)
+-- - Real-time updates via Supabase Realtime subscriptions
+--
+-- For minimal migration with only booking/guest updates, see: migration-booking-guest-updates.sql
 

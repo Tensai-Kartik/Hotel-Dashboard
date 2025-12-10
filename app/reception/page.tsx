@@ -13,6 +13,7 @@ import { format, addDays, startOfWeek, endOfWeek, eachDayOfInterval, isSameDay, 
 import { ChevronLeft, ChevronRight, Search } from "lucide-react"
 import type { Booking } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useRealtime } from "@/lib/use-realtime"
 
 export default function ReceptionPage() {
   const { toast } = useToast()
@@ -100,6 +101,10 @@ export default function ReceptionPage() {
   }
 
   useEffect(() => {
+    loadBookings()
+  }, [selectedDate])
+
+  useEffect(() => {
     const timeoutId = setTimeout(() => {
       loadBookings()
     }, 300)
@@ -125,10 +130,10 @@ export default function ReceptionPage() {
 
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
-      confirmed: 'bg-yellow-500',
-      checked_in: 'bg-green-500',
-      checked_out: 'bg-blue-500',
-      cancelled: 'bg-red-500',
+      confirmed: 'bg-yellow-500 dark:bg-yellow-600',
+      checked_in: 'bg-green-500 dark:bg-green-600',
+      checked_out: 'bg-blue-500 dark:bg-blue-600',
+      cancelled: 'bg-red-500 dark:bg-red-600',
       pending: 'bg-gray-500',
     }
     return colors[status] || 'bg-gray-500'

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -29,12 +29,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { MoreHorizontal, Plus, Search, Edit, Trash2 } from "lucide-react"
+import { MoreHorizontal, Plus, Search, Edit, Trash2, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
 import { AddServiceRequestDialog } from "@/components/service-requests/add-service-request-dialog"
 import { EditServiceRequestDialog } from "@/components/service-requests/edit-service-request-dialog"
 import type { ServiceRequest } from "@/types"
 import { format } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useRealtime } from "@/lib/use-realtime"
 
 export default function ServiceRequestsPage() {
   const { toast } = useToast()
@@ -43,35 +44,78 @@ export default function ServiceRequestsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [priorityFilter, setPriorityFilter] = useState<string>("all")
+  const [sortField, setSortField] = useState<keyof ServiceRequest | "">("")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   const [addingRequest, setAddingRequest] = useState(false)
   const [editingRequest, setEditingRequest] = useState<ServiceRequest | null>(null)
+
+  const handleSort = (field: keyof ServiceRequest) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      setSortField(field)
+      setSortDirection("asc")
+    }
+  }
+
+  const SortIcon = ({ field }: { field: keyof ServiceRequest }) => {
+    if (sortField !== field) return <ArrowUpDown className="h-4 w-4 ml-1" />
+    return sortDirection === "asc" ? (
+      <ArrowUp className="h-4 w-4 ml-1" />
+    ) : (
+      <ArrowDown className="h-4 w-4 ml-1" />
+    )
+  }
+
+  const sortedRequests = useMemo(() => {
+    if (!sortField) return requests
+
+    const sorted = [...requests]
+    sorted.sort((a, b) => {
+      const aVal = (a as any)[sortField]
+      const bVal = (b as any)[sortField]
+
+      if (aVal === null || aVal === undefined) return 1
+      if (bVal === null || bVal === undefined) return -1
+
+      if (typeof aVal === "string" && typeof bVal === "string") {
+        // Handle date strings
+        if (
+          sortField.toString().includes("date") ||
+          sortField.toString().includes("created_at")
+        ) {
+          const aDate = new Date(aVal).getTime()
+          const bDate = new Date(bVal).getTime()
+          return sortDirection === "asc" ? aDate - bDate : bDate - aDate
+        }
+        return sortDirection === "asc"
+          ? aVal.localeCompare(bVal)
+          : bVal.localeCompare(aVal)
+      }
+
+      if (typeof aVal === "number" && typeof bVal === "number") {
+        return sortDirection === "asc" ? aVal - bVal : bVal - aVal
+      }
+
+      return 0
+    })
+    return sorted
+  }, [requests, sortField, sortDirection])
 
   useEffect(() => {
     loadRequests()
   }, [])
 
+  useEffect(() => {
+    // Reload when filters change
+    if (!loading) {
+      loadRequests()
+    }
+  }, [statusFilter, priorityFilter, searchQuery])
+
   const loadRequests = async () => {
     try {
       setLoading(true)
-      
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        // Generate mock service requests
-        const mockRequests = Array.from({ length: 6 }, (_, i) => ({
-          id: `demo-request-${i + 1}`,
-          booking_id: `demo-booking-${i + 1}`,
-          room_id: `demo-room-${i + 1}`,
-          title: ['Room cleaning needed', 'Extra towels', 'WiFi issue', 'Room service', 'Late checkout', 'Maintenance'][i],
-          description: ['Please clean the room', 'Need extra towels', 'WiFi not working', 'Order food', 'Request late checkout', 'AC not working'][i],
-          priority: ['high', 'medium', 'urgent', 'low', 'medium', 'high'][i] as 'low' | 'medium' | 'high' | 'urgent',
-          status: ['open', 'in_progress', 'completed', 'open', 'completed', 'open'][i] as 'open' | 'in_progress' | 'completed',
-          created_at: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
-          updated_at: new Date().toISOString(),
-        }))
-        setRequests(mockRequests as ServiceRequest[])
-        setLoading(false)
-        return
-      }
       
       const supabase = createClient()
       
@@ -102,8 +146,51 @@ export default function ServiceRequestsPage() {
 
       const { data, error } = await query
 
-      if (error) throw error
-      setRequests(data || [])
+      let requestsData: ServiceRequest[] = []
+
+      if (error || !data || data.length === 0) {
+        // If error or no data, try mock data if in demo mode
+        if (isDemoMode()) {
+          const mockData = generateMockData()
+          const mockRequests = Array.from({ length: 6 }, (_, i) => ({
+            id: `demo-request-${i + 1}`,
+            booking_id: `demo-booking-${i + 1}`,
+            room_id: `demo-room-${i + 1}`,
+            title: ['Room cleaning needed', 'Extra towels', 'WiFi issue', 'Room service', 'Late checkout', 'Maintenance'][i],
+            description: ['Please clean the room', 'Need extra towels', 'WiFi not working', 'Order food', 'Request late checkout', 'AC not working'][i],
+            priority: ['high', 'medium', 'urgent', 'low', 'medium', 'high'][i] as 'low' | 'medium' | 'high' | 'urgent',
+            status: ['open', 'in_progress', 'completed', 'open', 'completed', 'open'][i] as 'open' | 'in_progress' | 'completed',
+            created_at: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
+            updated_at: new Date().toISOString(),
+          }))
+          requestsData = mockRequests as ServiceRequest[]
+        } else if (data) {
+          requestsData = data
+        }
+      } else {
+        requestsData = data
+      }
+
+      // Apply filters client-side (works for both Supabase and mock data)
+      let filteredRequests = requestsData
+
+      if (statusFilter !== "all") {
+        filteredRequests = filteredRequests.filter(r => r.status === statusFilter)
+      }
+
+      if (priorityFilter !== "all") {
+        filteredRequests = filteredRequests.filter(r => r.priority === priorityFilter)
+      }
+
+      if (searchQuery) {
+        const searchLower = searchQuery.toLowerCase()
+        filteredRequests = filteredRequests.filter(r => 
+          r.title?.toLowerCase().includes(searchLower) ||
+          r.description?.toLowerCase().includes(searchLower)
+        )
+      }
+
+      setRequests(filteredRequests)
     } catch (error) {
       logError('SERVICE_REQUESTS_LOAD_ERROR', error, { function: 'loadRequests' })
       toast({
@@ -125,22 +212,22 @@ export default function ServiceRequestsPage() {
 
   const getPriorityColor = (priority: string) => {
     const colors: Record<string, string> = {
-      low: 'bg-gray-100 text-gray-800',
-      medium: 'bg-blue-100 text-blue-800',
-      high: 'bg-orange-100 text-orange-800',
-      urgent: 'bg-red-100 text-red-800',
+      low: 'bg-gray-500 text-white dark:bg-gray-600',
+      medium: 'bg-blue-500 text-white dark:bg-blue-600',
+      high: 'bg-orange-500 text-white dark:bg-orange-600',
+      urgent: 'bg-red-500 text-white dark:bg-red-600',
     }
-    return colors[priority] || 'bg-gray-100 text-gray-800'
+    return colors[priority] || 'bg-gray-500 text-white dark:bg-gray-600'
   }
 
   const getStatusColor = (status: string) => {
     const colors: Record<string, string> = {
-      open: 'bg-yellow-100 text-yellow-800',
-      in_progress: 'bg-blue-100 text-blue-800',
-      completed: 'bg-green-100 text-green-800',
-      cancelled: 'bg-red-100 text-red-800',
+      open: 'bg-yellow-500 text-white dark:bg-yellow-600',
+      in_progress: 'bg-blue-500 text-white dark:bg-blue-600',
+      completed: 'bg-green-500 text-white dark:bg-green-600',
+      cancelled: 'bg-red-500 text-white dark:bg-red-600',
     }
-    return colors[status] || 'bg-gray-100 text-gray-800'
+    return colors[status] || 'bg-gray-500 text-white dark:bg-gray-600'
   }
 
   return (
@@ -160,14 +247,8 @@ export default function ServiceRequestsPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex flex-col gap-4">
-            <div>
-              <CardTitle>Service Requests</CardTitle>
-              <CardDescription>
-                Active requests requiring attention
-              </CardDescription>
-            </div>
-            <div className="flex flex-col md:flex-row gap-2">
+          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
+            <div className="flex flex-col md:flex-row gap-2 flex-1">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -209,7 +290,7 @@ export default function ServiceRequestsPage() {
             <div className="text-center py-8 text-muted-foreground">
               Loading service requests...
             </div>
-          ) : requests.length === 0 ? (
+          ) : sortedRequests.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No service requests found. {searchQuery && "Try adjusting your search."}
             </div>
@@ -231,7 +312,7 @@ export default function ServiceRequestsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {requests.map((request) => {
+                  {sortedRequests.map((request) => {
                     const booking = request.booking as any
                     const room = request.room as any
                     const staff = request.staff as any

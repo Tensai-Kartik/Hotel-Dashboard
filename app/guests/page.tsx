@@ -1,12 +1,11 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { SyncButton } from "@/components/SyncButton"
 import { Input } from "@/components/ui/input"
 import {
   Table,
@@ -30,12 +29,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { MoreHorizontal, Plus, Search, Edit, Trash2 } from "lucide-react"
+import { MoreHorizontal, Plus, Search, Edit, Trash2, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
 import { EditGuestDialog } from "@/components/guests/edit-guest-dialog"
 import { DeleteGuestDialog } from "@/components/guests/delete-guest-dialog"
+import { AddGuestDialog } from "@/components/guests/add-guest-dialog"
 import type { Guest } from "@/types"
 import { format } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useRealtime } from "@/lib/use-realtime"
 
 export default function GuestsPage() {
   const { toast } = useToast()
@@ -44,13 +45,76 @@ export default function GuestsPage() {
   const [searchQuery, setSearchQuery] = useState("")
   const [roomTypeFilter, setRoomTypeFilter] = useState<string>("all")
   const [roomTypes, setRoomTypes] = useState<any[]>([])
+  const [sortField, setSortField] = useState<keyof Guest | "">("")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc")
+  const [addingGuest, setAddingGuest] = useState(false)
   const [editingGuest, setEditingGuest] = useState<Guest | null>(null)
   const [deletingGuest, setDeletingGuest] = useState<Guest | null>(null)
+
+  const handleSort = (field: keyof Guest) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      setSortField(field)
+      setSortDirection("asc")
+    }
+  }
+
+  const SortIcon = ({ field }: { field: keyof Guest }) => {
+    if (sortField !== field) return <ArrowUpDown className="h-4 w-4 ml-1" />
+    return sortDirection === "asc" ? (
+      <ArrowUp className="h-4 w-4 ml-1" />
+    ) : (
+      <ArrowDown className="h-4 w-4 ml-1" />
+    )
+  }
+
+  const sortedGuests = useMemo(() => {
+    if (!sortField) return guests
+
+    const sorted = [...guests]
+    sorted.sort((a, b) => {
+      let aVal = (a as any)[sortField]
+      let bVal = (b as any)[sortField]
+
+      // Handle nested data
+      if (sortField === "first_name" || sortField === "last_name") {
+        const aName = `${a.first_name || ""} ${a.last_name || ""}`.trim()
+        const bName = `${b.first_name || ""} ${b.last_name || ""}`.trim()
+        return sortDirection === "asc"
+          ? aName.localeCompare(bName)
+          : bName.localeCompare(aName)
+      }
+
+      if (aVal === null || aVal === undefined) return 1
+      if (bVal === null || bVal === undefined) return -1
+
+      if (typeof aVal === "string" && typeof bVal === "string") {
+        return sortDirection === "asc"
+          ? aVal.localeCompare(bVal)
+          : bVal.localeCompare(aVal)
+      }
+
+      if (typeof aVal === "number" && typeof bVal === "number") {
+        return sortDirection === "asc" ? aVal - bVal : bVal - aVal
+      }
+
+      return 0
+    })
+    return sorted
+  }, [guests, sortField, sortDirection])
 
   useEffect(() => {
     loadGuests()
     loadRoomTypes()
   }, [])
+
+  useEffect(() => {
+    // Reload when filters change
+    if (!loading) {
+      loadGuests()
+    }
+  }, [roomTypeFilter, searchQuery])
 
   const loadRoomTypes = async () => {
     try {
@@ -78,16 +142,9 @@ const loadGuests = async () => {
   try {
     setLoading(true)
     
-    if (isDemoMode()) {
-      const mockData = generateMockData()
-      setGuests(mockData.guests as Guest[])
-      setLoading(false)
-      return
-    }
-    
     const supabase = createClient()
 
-    // 1) Load all guests
+    // 1) Load all guests with their bookings, including room information
     const { data: guests, error: guestsError } = await supabase
       .from('guests')
       .select(`
@@ -98,8 +155,12 @@ const loadGuests = async () => {
           checkout,
           number_of_rooms,
           room_type_id,
+          room_id,
           status,
-          room_type:room_types(name)
+          source,
+          amount_total,
+          room_type:room_types(id, name),
+          room:rooms(id, room_number, room_type_id)
         )
       `)
       .order('created_at', { ascending: false })
@@ -114,22 +175,63 @@ const loadGuests = async () => {
     // 2) Get all guest IDs
     const guestIds = guests.map(guest => guest.id)
 
-    // 3) Load all bookings for these guests
+    // 3) Load all bookings for these guests with room and room_type relations
+    // Note: The bookings are already loaded in the nested query above, but we keep this
+    // for backward compatibility and to ensure we have all fields including amount_total
     const { data: bookings, error: bookingsError } = await supabase
       .from('bookings')
-      .select('*')
+      .select(`
+        *,
+        room:rooms(id, room_number, room_type_id),
+        room_type:room_types(id, name)
+      `)
       .in('guest_id', guestIds)
 
     if (bookingsError) throw bookingsError
 
-    // 4) Combine the data
-    const guestsWithBookings = guests.map(guest => ({
-      ...guest,
-      bookings: bookings?.filter(booking => booking.guest_id === guest.id) || []
-    }))
+    // 4) Combine the data - merge nested bookings with separate query to ensure amount_total
+    const guestsWithBookings = guests.map(guest => {
+      const nestedBookings = guest.bookings || []
+      const separateBookings = bookings?.filter(booking => booking.guest_id === guest.id) || []
+      
+      // Merge: use nested bookings structure but ensure amount_total from separate query
+      if (nestedBookings.length > 0) {
+        const mergedBookings = nestedBookings.map((nestedBooking: any) => {
+          const separateBooking = separateBookings.find(b => b.id === nestedBooking.id)
+          return {
+            ...nestedBooking,
+            amount_total: separateBooking?.amount_total ?? nestedBooking.amount_total ?? 0
+          }
+        })
+        return { ...guest, bookings: mergedBookings }
+      }
+      
+      // Fallback to separate bookings if nested doesn't exist
+      return { ...guest, bookings: separateBookings }
+    })
 
-    // 5) Filter by room type if needed
-    let filteredData = guestsWithBookings
+    // 5) Filter guests: Only show guests with accepted bookings OR manually entered guests (no pending-only bookings)
+    // Guests from website will have pending bookings and shouldn't appear until accepted
+    let validGuests = guestsWithBookings.filter((guest: any) => {
+      const guestBookings = guest.bookings || []
+      if (guestBookings.length === 0) {
+        // Guest with no bookings - manually entered, show them
+        return true
+      }
+      // Show guest if they have at least one accepted/confirmed booking
+      // OR if all their bookings are not just pending (i.e., they have accepted bookings)
+      const hasAcceptedBooking = guestBookings.some((b: any) => 
+        ['confirmed', 'checked_in', 'checked_out'].includes(b.status)
+      )
+      // Also check if guest was manually created (bookings have source !== 'website')
+      const hasWebsitePendingOnly = guestBookings.every((b: any) => 
+        b.status === 'pending' && b.source === 'website'
+      )
+      return hasAcceptedBooking || !hasWebsitePendingOnly
+    })
+
+    // 6) Filter by room type and search query
+    let filteredData = validGuests
     if (roomTypeFilter !== "all") {
       filteredData = filteredData.filter((guest: any) => 
         guest.bookings?.some((booking:any) => 
@@ -138,15 +240,73 @@ const loadGuests = async () => {
       )
     }
 
-    setGuests(filteredData)
+    // Apply search query filter
+    if (searchQuery) {
+      const searchLower = searchQuery.toLowerCase()
+      filteredData = filteredData.filter((guest: any) => 
+        guest.first_name?.toLowerCase().includes(searchLower) ||
+        guest.last_name?.toLowerCase().includes(searchLower) ||
+        guest.email?.toLowerCase().includes(searchLower) ||
+        guest.phone?.toLowerCase().includes(searchLower) ||
+        guest.address?.toLowerCase().includes(searchLower)
+      )
+    }
+
+    let guestsData: Guest[] = filteredData
+
+    // If no Supabase data, try mock data
+    if (guestsData.length === 0) {
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        let mockGuests = mockData.guests as Guest[]
+        
+        // Apply filters to mock data too (only show accepted guests in mock data too)
+        mockGuests = mockGuests.filter((guest: any) => {
+          const guestBookings = guest.bookings || []
+          if (guestBookings.length === 0) return true
+          const hasAcceptedBooking = guestBookings.some((b: any) => 
+            ['confirmed', 'checked_in', 'checked_out'].includes(b.status)
+          )
+          return hasAcceptedBooking
+        })
+        
+        if (roomTypeFilter !== "all") {
+          mockGuests = mockGuests.filter((guest: any) => 
+            guest.bookings?.some((booking:any) => 
+              booking.room_type_id === roomTypeFilter
+            )
+          )
+        }
+        
+        if (searchQuery) {
+          const searchLower = searchQuery.toLowerCase()
+          mockGuests = mockGuests.filter((guest: any) => 
+            guest.first_name?.toLowerCase().includes(searchLower) ||
+            guest.last_name?.toLowerCase().includes(searchLower) ||
+            guest.email?.toLowerCase().includes(searchLower) ||
+            guest.phone?.toLowerCase().includes(searchLower)
+          )
+        }
+        
+        guestsData = mockGuests
+      }
+    }
+
+    setGuests(guestsData)
 
   } catch (error) {
     logError('GUESTS_LOAD_ERROR', error, { function: 'loadGuests' })
-    toast({
-      title: "Error",
-      description: "Failed to load guests. Please try again.",
-      variant: "destructive",
-    })
+    // If error and in demo mode, use mock data
+    if (isDemoMode()) {
+      const mockData = generateMockData()
+      setGuests(mockData.guests as Guest[])
+    } else {
+      toast({
+        title: "Error",
+        description: "Failed to load guests. Please try again.",
+        variant: "destructive",
+      })
+    }
   } finally {
     setLoading(false)
   }
@@ -207,20 +367,22 @@ const loadGuests = async () => {
   return (
     <div className="space-y-6">
       <div className="flex justify-between items-center mb-4">
-        <h1 className="text-2xl font-bold">Guests</h1>
-        <SyncButton />  
+        <div>
+          <h1 className="text-2xl font-bold">Guests</h1>
+          <p className="text-sm text-muted-foreground mt-1">
+            View and manage all guest records
+          </p>
+        </div>
+        <Button onClick={() => setAddingGuest(true)}>
+          <Plus className="mr-2 h-4 w-4" />
+          Add Guest
+        </Button>
       </div>
 
       <Card>
         <CardHeader>
           <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
-            <div>
-              <CardTitle>Guest List</CardTitle>
-              <CardDescription>
-                View and manage all guest records
-              </CardDescription>
-            </div>
-            <div className="flex gap-2 w-full md:w-auto">
+            <div className="flex flex-col md:flex-row gap-2 flex-1">
               <div className="relative flex-1 md:w-64">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -251,7 +413,7 @@ const loadGuests = async () => {
             <div className="text-center py-8 text-muted-foreground">
               Loading guests...
             </div>
-          ) : guests.length === 0 ? (
+          ) : sortedGuests.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No guests found. {searchQuery && "Try adjusting your search."}
             </div>
@@ -263,7 +425,7 @@ const loadGuests = async () => {
                     <TableHead className="w-[50px]">#</TableHead>
                     <TableHead>Guest</TableHead>
                     <TableHead>Contact</TableHead>
-                    <TableHead>Room Type</TableHead>
+                    <TableHead>Room</TableHead>
                     <TableHead>Last Stay</TableHead>
                     <TableHead>Total Stays</TableHead>
                     <TableHead>Amount Spent</TableHead>
@@ -271,13 +433,27 @@ const loadGuests = async () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {guests.map((guest, index) => {
+                  {sortedGuests.map((guest, index) => {
                     const lastBooking = getLastBooking(guest)
                     const currentBooking = getCurrentBooking(guest)
-                    const roomType = lastBooking?.room_type?.name || currentBooking?.room_type?.name || 'N/A'
+                    const activeBooking = currentBooking || lastBooking
+                    const room = activeBooking?.room as any
+                    const roomType = activeBooking?.room_type as any
+                    const roomNumber = room?.room_number || 'N/A'
+                    const roomTypeName = roomType?.name || 'N/A'
+
+                    // Calculate total amount spent from all bookings (including current/pending)
+                    const bookings = guest.bookings || []
+                    const totalAmountSpent = bookings.reduce((sum: number, booking: any) => {
+                      // Include amount_total from all bookings (pending, confirmed, checked_in, checked_out)
+                      const amount = typeof booking.amount_total === 'string' 
+                        ? parseFloat(booking.amount_total) 
+                        : (booking.amount_total || 0)
+                      return sum + amount
+                    }, 0)
 
                     return (
-                      <TableRow key={guest.id}>
+                      <TableRow key={guest.id} className="animate-slide-up">
                         <TableCell className="font-medium">{index + 1}</TableCell>
                         <TableCell>
                           <div className="flex items-center gap-3">
@@ -306,9 +482,10 @@ const loadGuests = async () => {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <div className="text-sm">{roomType}</div>
+                          <div className="text-sm font-medium">{roomNumber}</div>
+                          <div className="text-xs text-muted-foreground">{roomTypeName}</div>
                           {currentBooking && (
-                            <div className="text-xs text-green-600">
+                            <div className="text-xs text-green-600 mt-1">
                               Currently staying
                             </div>
                           )}
@@ -330,7 +507,7 @@ const loadGuests = async () => {
                         </TableCell>
                         <TableCell>
                           <span className="text-sm font-medium">
-                            ₹{(guest.total_spent || 0).toLocaleString('en-IN')}
+                            ₹{totalAmountSpent.toLocaleString('en-IN')}
                           </span>
                         </TableCell>
                         <TableCell>
@@ -371,6 +548,21 @@ const loadGuests = async () => {
           open={!!editingGuest}
           onOpenChange={(open) => !open && setEditingGuest(null)}
           onSuccess={handleGuestUpdated}
+        />
+      )}
+
+      {addingGuest && (
+        <AddGuestDialog
+          open={addingGuest}
+          onOpenChange={setAddingGuest}
+          onSuccess={() => {
+            setAddingGuest(false)
+            loadGuests()
+            toast({
+              title: "Success",
+              description: "Guest added successfully.",
+            })
+          }}
         />
       )}
 

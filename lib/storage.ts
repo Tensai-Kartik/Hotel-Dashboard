@@ -2,7 +2,7 @@
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "./utils"
 
-export type BucketType = "guest-images" | "room-images" | "staff-images"
+export type BucketType = "guest-images" | "room-images" | "staff-images" | "hotel-logo"
 
 /**
  * Upload image to Supabase storage (client-side)
@@ -18,7 +18,7 @@ export async function uploadImage(
     const fileExt = file.name.split(".").pop()
     const fileName =
       path || `${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`
-    const filePath = `${bucket}/${fileName}`
+    const filePath = fileName
 
     const { data, error } = await supabase.storage.from(bucket).upload(filePath, file, {
       cacheControl: "3600",

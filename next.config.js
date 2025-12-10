@@ -16,6 +16,12 @@ const nextConfig = {
   experimental: {
     optimizePackageImports: ['recharts', 'lucide-react'],
   },
+  
+  // Optimize production builds
+  swcMinify: true,
+  
+  // Improve navigation performance
+  poweredByHeader: false,
 }
 
 module.exports = nextConfig

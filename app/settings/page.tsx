@@ -26,6 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { MoreHorizontal, Plus, Trash2 } from "lucide-react"
 import { AddUserDialog } from "@/components/settings/add-user-dialog"
+import { ImageUpload } from "@/components/ui/image-upload"
 import type { AllowedUser } from "@/types"
 
 export default function SettingsPage() {
@@ -35,6 +36,8 @@ export default function SettingsPage() {
   const [addingUser, setAddingUser] = useState(false)
   const [hotelName, setHotelName] = useState("Sawant Palace")
   const [copyright, setCopyright] = useState("© Sawant Palace")
+  const [logoUrl, setLogoUrl] = useState<string | null>(null)
+  const [savingBranding, setSavingBranding] = useState(false)
 
   useEffect(() => {
     loadSettings()
@@ -72,6 +75,7 @@ export default function SettingsPage() {
         const branding = data.value as any
         setHotelName(branding.name || "Sawant Palace")
         setCopyright(branding.copyright || "© Sawant Palace")
+        setLogoUrl(branding.logo_url || null)
       }
     } catch (error) {
       logError('SETTINGS_LOAD_ERROR', error, { function: 'loadSettings' })
@@ -104,6 +108,7 @@ export default function SettingsPage() {
 
   const handleSaveBranding = async () => {
     try {
+      setSavingBranding(true)
       const supabase = createClient()
       const { error } = await supabase
         .from('app_settings')
@@ -112,6 +117,7 @@ export default function SettingsPage() {
           value: {
             name: hotelName,
             copyright: copyright,
+            logo_url: logoUrl,
           },
         })
 
@@ -120,6 +126,8 @@ export default function SettingsPage() {
         title: "Success",
         description: "Branding settings saved successfully.",
       })
+      // Reload the page to update sidebar
+      window.location.reload()
     } catch (error) {
       logError('SAVE_BRANDING_ERROR', error, { function: 'handleSaveBranding' })
       toast({
@@ -127,6 +135,8 @@ export default function SettingsPage() {
         description: "Failed to save branding settings.",
         variant: "destructive",
       })
+    } finally {
+      setSavingBranding(false)
     }
   }
 
@@ -135,7 +145,6 @@ export default function SettingsPage() {
     // In production, you'd want to create an API route to check these
     // For now, we'll show a note that they need to be configured server-side
     return {
-      googleSheets: false, // Checked server-side only
       email: false, // Checked server-side only
       sms: false, // Checked server-side only
     }
@@ -239,6 +248,19 @@ export default function SettingsPage() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div>
+                <Label htmlFor="logo">Logo</Label>
+                <ImageUpload
+                  value={logoUrl}
+                  onChange={setLogoUrl}
+                  bucket="hotel-logo"
+                  label="Hotel Logo"
+                  disabled={savingBranding}
+                />
+                <p className="text-xs text-muted-foreground mt-1">
+                  Upload your hotel logo. It will appear in the sidebar above the hotel name.
+                </p>
+              </div>
+              <div>
                 <Label htmlFor="hotel_name">Hotel Name</Label>
                 <Input
                   id="hotel_name"
@@ -254,7 +276,9 @@ export default function SettingsPage() {
                   onChange={(e) => setCopyright(e.target.value)}
                 />
               </div>
-              <Button onClick={handleSaveBranding}>Save Changes</Button>
+              <Button onClick={handleSaveBranding} disabled={savingBranding}>
+                {savingBranding ? "Saving..." : "Save Changes"}
+              </Button>
             </CardContent>
           </Card>
         </TabsContent>
@@ -268,15 +292,6 @@ export default function SettingsPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between p-4 border rounded-lg">
-                <div>
-                  <div className="font-medium">Google Sheets</div>
-                  <div className="text-sm text-muted-foreground">
-                    Bookings and reviews sync
-                  </div>
-                </div>
-                <Badge variant="secondary">Check Server Config</Badge>
-              </div>
               <div className="flex items-center justify-between p-4 border rounded-lg">
                 <div>
                   <div className="font-medium">Email Service</div>

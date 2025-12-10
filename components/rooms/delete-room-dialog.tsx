@@ -70,9 +70,12 @@ export function DeleteRoomDialog({ room, open, onOpenChange, onSuccess }: Delete
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete Room</DialogTitle>
-          <DialogDescription>
-            Are you sure you want to delete room {room?.room_number}? This action cannot be undone.
+          <DialogTitle className="text-destructive">⚠️ Warning: Delete Room</DialogTitle>
+          <DialogDescription className="text-base">
+            You are about to permanently delete room <strong>{room?.room_number}</strong>. 
+            This action cannot be undone and will remove all associated data.
+            <br /><br />
+            Please confirm that you want to proceed with this deletion.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

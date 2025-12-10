@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -29,12 +29,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { MoreHorizontal, Plus, Search, Star, Edit, Archive } from "lucide-react"
+import { MoreHorizontal, Plus, Search, Star, Edit, Archive, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
 import { AddReviewDialog } from "@/components/reviews/add-review-dialog"
 import { EditReviewDialog } from "@/components/reviews/edit-review-dialog"
 import type { Review } from "@/types"
 import { format } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useRealtime } from "@/lib/use-realtime"
 
 export default function ReviewsPage() {
   const { toast } = useToast()
@@ -44,8 +45,63 @@ export default function ReviewsPage() {
   const [ratingFilter, setRatingFilter] = useState<string>("all")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [sourceFilter, setSourceFilter] = useState<string>("all")
+  const [sortField, setSortField] = useState<keyof Review | "">("")
+  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
   const [addingReview, setAddingReview] = useState(false)
   const [editingReview, setEditingReview] = useState<Review | null>(null)
+
+  const handleSort = (field: keyof Review) => {
+    if (sortField === field) {
+      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
+    } else {
+      setSortField(field)
+      setSortDirection("asc")
+    }
+  }
+
+  const SortIcon = ({ field }: { field: keyof Review }) => {
+    if (sortField !== field) return <ArrowUpDown className="h-4 w-4 ml-1" />
+    return sortDirection === "asc" ? (
+      <ArrowUp className="h-4 w-4 ml-1" />
+    ) : (
+      <ArrowDown className="h-4 w-4 ml-1" />
+    )
+  }
+
+  const sortedReviews = useMemo(() => {
+    if (!sortField) return reviews
+
+    const sorted = [...reviews]
+    sorted.sort((a, b) => {
+      const aVal = (a as any)[sortField]
+      const bVal = (b as any)[sortField]
+
+      if (aVal === null || aVal === undefined) return 1
+      if (bVal === null || bVal === undefined) return -1
+
+      if (typeof aVal === "string" && typeof bVal === "string") {
+        // Handle date strings
+        if (
+          sortField.toString().includes("date") ||
+          sortField.toString().includes("created_at")
+        ) {
+          const aDate = new Date(aVal).getTime()
+          const bDate = new Date(bVal).getTime()
+          return sortDirection === "asc" ? aDate - bDate : bDate - aDate
+        }
+        return sortDirection === "asc"
+          ? aVal.localeCompare(bVal)
+          : bVal.localeCompare(aVal)
+      }
+
+      if (typeof aVal === "number" && typeof bVal === "number") {
+        return sortDirection === "asc" ? aVal - bVal : bVal - aVal
+      }
+
+      return 0
+    })
+    return sorted
+  }, [reviews, sortField, sortDirection])
 
   useEffect(() => {
     loadReviews()
@@ -55,9 +111,19 @@ export default function ReviewsPage() {
     try {
       setLoading(true)
       
-      if (isDemoMode()) {
+      const supabase = createClient()
+      
+      // Load all reviews first, then filter client-side
+      const { data, error } = await supabase
+        .from('reviews')
+        .select('*')
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+
+      // If no data and in demo mode, use mock data
+      if ((!data || data.length === 0) && isDemoMode()) {
         const mockData = generateMockData()
-        // Generate mock reviews
         const mockReviews = Array.from({ length: 8 }, (_, i) => ({
           id: `demo-review-${i + 1}`,
           guest_name: ['John Smith', 'Sarah Johnson', 'Michael Williams', 'Priya Patel', 'Raj Kumar', 'Emma Davis', 'David Brown', 'Lisa Anderson'][i],
@@ -72,37 +138,9 @@ export default function ReviewsPage() {
           updated_at: new Date().toISOString(),
         }))
         setReviews(mockReviews as Review[])
-        setLoading(false)
-        return
+      } else {
+        setReviews(data || [])
       }
-      
-      const supabase = createClient()
-      
-      let query = supabase
-        .from('reviews')
-        .select('*')
-        .order('created_at', { ascending: false })
-
-      if (ratingFilter !== "all") {
-        query = query.eq('rating', parseInt(ratingFilter))
-      }
-
-      if (statusFilter !== "all") {
-        query = query.eq('status', statusFilter)
-      }
-
-      if (sourceFilter !== "all") {
-        query = query.eq('source', sourceFilter)
-      }
-
-      if (searchQuery) {
-        query = query.or(`guest_name.ilike.%${searchQuery}%,body.ilike.%${searchQuery}%`)
-      }
-
-      const { data, error } = await query
-
-      if (error) throw error
-      setReviews(data || [])
     } catch (error) {
       logError('REVIEWS_LOAD_ERROR', error, { function: 'loadReviews' })
       toast({
@@ -179,14 +217,8 @@ export default function ReviewsPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex flex-col gap-4">
-            <div>
-              <CardTitle>Reviews Management</CardTitle>
-              <CardDescription>
-                Guest reviews and ratings
-              </CardDescription>
-            </div>
-            <div className="flex flex-col md:flex-row gap-2">
+          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
+            <div className="flex flex-col md:flex-row gap-2 flex-1">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -239,7 +271,7 @@ export default function ReviewsPage() {
             <div className="text-center py-8 text-muted-foreground">
               Loading reviews...
             </div>
-          ) : reviews.length === 0 ? (
+          ) : sortedReviews.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No reviews found. {searchQuery && "Try adjusting your search."}
             </div>
@@ -248,18 +280,42 @@ export default function ReviewsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Guest</TableHead>
-                    <TableHead>Rating</TableHead>
+                    <TableHead>
+                      <button
+                        onClick={() => handleSort("guest_name" as keyof Review)}
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Guest
+                        <SortIcon field={"guest_name" as keyof Review} />
+                      </button>
+                    </TableHead>
+                    <TableHead>
+                      <button
+                        onClick={() => handleSort("rating" as keyof Review)}
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Rating
+                        <SortIcon field={"rating" as keyof Review} />
+                      </button>
+                    </TableHead>
                     <TableHead>Review</TableHead>
                     <TableHead>Room Type</TableHead>
                     <TableHead>Source</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Date</TableHead>
+                    <TableHead>
+                      <button
+                        onClick={() => handleSort("created_at" as keyof Review)}
+                        className="flex items-center hover:text-foreground"
+                      >
+                        Date
+                        <SortIcon field={"created_at" as keyof Review} />
+                      </button>
+                    </TableHead>
                     <TableHead className="w-[100px]">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {reviews.map((review) => (
+                  {sortedReviews.map((review) => (
                     <TableRow key={review.id}>
                       <TableCell>
                         <div className="font-medium">{review.guest_name}</div>
@@ -287,10 +343,10 @@ export default function ReviewsPage() {
                         <Badge
                           className={
                             review.status === 'visible'
-                              ? 'bg-green-100 text-green-800'
+                              ? 'bg-green-500 text-white dark:bg-green-600'
                               : review.status === 'archived'
-                              ? 'bg-gray-100 text-gray-800'
-                              : 'bg-yellow-100 text-yellow-800'
+                              ? 'bg-gray-500 text-white dark:bg-gray-600'
+                              : 'bg-yellow-500 text-white dark:bg-yellow-600'
                           }
                         >
                           {review.status}

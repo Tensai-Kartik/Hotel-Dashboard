@@ -1,5 +1,4 @@
 import { createClient } from '@/lib/supabase/server'
-import { updateBookingStatusInSheets } from '@/lib/sheets'
 import { sendBookingStatusEmail } from '@/lib/email'
 import { sendBookingStatusSMS } from '@/lib/sms'
 import { logError } from '@/lib/utils'
@@ -55,23 +54,6 @@ export async function POST(
       )
     }
 
-    // Update Google Sheets if sheets_row_id exists
-    if (booking.sheets_row_id) {
-      try {
-        // Parse row index from sheets_row_id (assuming it's the row number)
-        const rowIndex = parseInt(booking.sheets_row_id) || 0
-        if (rowIndex > 0) {
-          await updateBookingStatusInSheets(rowIndex, 'confirmed')
-        }
-      } catch (sheetsError) {
-        logError('BOOKING_ACCEPT_SHEETS_ERROR', sheetsError, {
-          function: 'POST /api/bookings/[id]/accept',
-          bookingId,
-          sheets_row_id: booking.sheets_row_id,
-        })
-        // Don't fail the request if Sheets update fails
-      }
-    }
 
     // Send email and SMS notifications
     const guest = booking.guest as any

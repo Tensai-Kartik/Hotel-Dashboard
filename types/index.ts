@@ -225,28 +225,6 @@ export interface AppSettings {
   updated_at: string
 }
 
-// Google Sheets types
-export interface SheetsBookingRow {
-  Date: string
-  'Last name': string
-  'Phone Number': string
-  Time: string
-  Checkout: string
-  Email: string
-  'First Name': string
-  'Room Type': string
-  Rooms: string
-  Address: string
-  'Any extra request': string
-  Checkin: string
-  'How did you hear about us?': string
-  Status?: string
-}
-
-export interface SheetsReviewRow {
-  Date?: string
-  Name: string
-  Email?: string
   Rating: string
   Review: string
   'Room Type'?: string
