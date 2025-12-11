@@ -36,16 +36,22 @@ import type { ServiceRequest } from "@/types"
 import { format } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import { useRealtime } from "@/lib/use-realtime"
+import { Pagination } from "@/components/ui/pagination"
+import { useUserDemo } from "@/hooks/use-user-demo"
+
+const ITEMS_PER_PAGE = 6
 
 export default function ServiceRequestsPage() {
   const { toast } = useToast()
-  const [requests, setRequests] = useState<ServiceRequest[]>([])
+  const { isDemo } = useUserDemo()
+  const [allRequests, setAllRequests] = useState<ServiceRequest[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [priorityFilter, setPriorityFilter] = useState<string>("all")
   const [sortField, setSortField] = useState<keyof ServiceRequest | "">("")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [currentPage, setCurrentPage] = useState(1)
   const [addingRequest, setAddingRequest] = useState(false)
   const [editingRequest, setEditingRequest] = useState<ServiceRequest | null>(null)
 
@@ -68,9 +74,9 @@ export default function ServiceRequestsPage() {
   }
 
   const sortedRequests = useMemo(() => {
-    if (!sortField) return requests
+    if (!sortField) return allRequests
 
-    const sorted = [...requests]
+    const sorted = [...allRequests]
     sorted.sort((a, b) => {
       const aVal = (a as any)[sortField]
       const bVal = (b as any)[sortField]
@@ -100,7 +106,18 @@ export default function ServiceRequestsPage() {
       return 0
     })
     return sorted
-  }, [requests, sortField, sortDirection])
+  }, [allRequests, sortField, sortDirection])
+
+  // Paginate sorted requests
+  const totalPages = Math.ceil(sortedRequests.length / ITEMS_PER_PAGE)
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+  const paginatedRequests = sortedRequests.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, statusFilter, priorityFilter])
 
   useEffect(() => {
     loadRequests()
@@ -146,43 +163,30 @@ export default function ServiceRequestsPage() {
 
       const { data, error } = await query
 
-      let requestsData: ServiceRequest[] = []
+      if (error) throw error
 
-      if (error || !data || data.length === 0) {
-        // If error or no data, try mock data if in demo mode
-        if (isDemoMode()) {
-          const mockData = generateMockData()
-          const mockRequests = Array.from({ length: 6 }, (_, i) => ({
-            id: `demo-request-${i + 1}`,
-            booking_id: `demo-booking-${i + 1}`,
-            room_id: `demo-room-${i + 1}`,
-            title: ['Room cleaning needed', 'Extra towels', 'WiFi issue', 'Room service', 'Late checkout', 'Maintenance'][i],
-            description: ['Please clean the room', 'Need extra towels', 'WiFi not working', 'Order food', 'Request late checkout', 'AC not working'][i],
-            priority: ['high', 'medium', 'urgent', 'low', 'medium', 'high'][i] as 'low' | 'medium' | 'high' | 'urgent',
-            status: ['open', 'in_progress', 'completed', 'open', 'completed', 'open'][i] as 'open' | 'in_progress' | 'completed',
-            created_at: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
-            updated_at: new Date().toISOString(),
-          }))
-          requestsData = mockRequests as ServiceRequest[]
-        } else if (data) {
-          requestsData = data
-        }
-      } else {
-        requestsData = data
+      if (isDemo) {
+        const mockData = generateMockData()
+        const mockRequests = Array.from({ length: 6 }, (_, i) => ({
+          id: `demo-request-${i + 1}`,
+          booking_id: `demo-booking-${i + 1}`,
+          room_id: `demo-room-${i + 1}`,
+          title: ['Room cleaning needed', 'Extra towels', 'WiFi issue', 'Room service', 'Late checkout', 'Maintenance'][i],
+          description: ['Please clean the room', 'Need extra towels', 'WiFi not working', 'Order food', 'Request late checkout', 'AC not working'][i],
+          priority: ['high', 'medium', 'urgent', 'low', 'medium', 'high'][i] as 'low' | 'medium' | 'high' | 'urgent',
+          status: ['open', 'in_progress', 'completed', 'open', 'completed', 'open'][i] as 'open' | 'in_progress' | 'completed',
+          created_at: new Date(Date.now() - Math.random() * 7 * 24 * 60 * 60 * 1000).toISOString(),
+          updated_at: new Date().toISOString(),
+        }))
+        setAllRequests(mockRequests as ServiceRequest[])
+        setLoading(false)
+        return
       }
 
-      // Apply filters client-side (works for both Supabase and mock data)
-      let filteredRequests = requestsData
+      let filteredRequests = (data || []) as ServiceRequest[]
 
-      if (statusFilter !== "all") {
-        filteredRequests = filteredRequests.filter(r => r.status === statusFilter)
-      }
-
-      if (priorityFilter !== "all") {
-        filteredRequests = filteredRequests.filter(r => r.priority === priorityFilter)
-      }
-
-      if (searchQuery) {
+      // Apply additional client-side filters if needed
+      if (searchQuery && !error) {
         const searchLower = searchQuery.toLowerCase()
         filteredRequests = filteredRequests.filter(r => 
           r.title?.toLowerCase().includes(searchLower) ||
@@ -190,14 +194,22 @@ export default function ServiceRequestsPage() {
         )
       }
 
-      setRequests(filteredRequests)
+      setAllRequests(filteredRequests)
+      
+      // Reset to page 1 if current page is out of bounds
+      if (currentPage > 1 && filteredRequests.length <= (currentPage - 1) * ITEMS_PER_PAGE) {
+        setCurrentPage(1)
+      }
     } catch (error) {
       logError('SERVICE_REQUESTS_LOAD_ERROR', error, { function: 'loadRequests' })
-      toast({
-        title: "Error",
-        description: "Failed to load service requests. Please refresh the page.",
-        variant: "destructive",
-      })
+      if (!isDemo) {
+        setAllRequests([])
+        toast({
+          title: "Error",
+          description: "Failed to load service requests. Please refresh the page.",
+          variant: "destructive",
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -295,6 +307,7 @@ export default function ServiceRequestsPage() {
               No service requests found. {searchQuery && "Try adjusting your search."}
             </div>
           ) : (
+            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -312,7 +325,7 @@ export default function ServiceRequestsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sortedRequests.map((request) => {
+                  {paginatedRequests.map((request) => {
                     const booking = request.booking as any
                     const room = request.room as any
                     const staff = request.staff as any
@@ -390,6 +403,16 @@ export default function ServiceRequestsPage() {
                 </TableBody>
               </Table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                itemsPerPage={ITEMS_PER_PAGE}
+                totalItems={sortedRequests.length}
+              />
+            )}
+          </>
           )}
         </CardContent>
       </Card>

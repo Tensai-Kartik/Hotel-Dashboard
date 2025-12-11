@@ -84,16 +84,24 @@ export async function POST(
     // Send email and SMS notifications
     if (guest?.email) {
       try {
-        await sendBookingStatusEmail(
+        const emailResult = await sendBookingStatusEmail(
           booking as any,
           'rejected',
           guest.email,
-          `${guest.first_name || ''} ${guest.last_name || ''}`.trim()
+          `${guest.first_name || ''} ${guest.last_name || ''}`.trim() || 'Valued Guest'
         )
+        if (!emailResult.success) {
+          logError('BOOKING_DECLINE_EMAIL_FAILED', emailResult.error, {
+            function: 'POST /api/bookings/[id]/decline',
+            bookingId,
+            recipientEmail: guest.email,
+          })
+        }
       } catch (emailError) {
         logError('BOOKING_DECLINE_EMAIL_ERROR', emailError, {
           function: 'POST /api/bookings/[id]/decline',
           bookingId,
+          recipientEmail: guest.email,
         })
       }
     }

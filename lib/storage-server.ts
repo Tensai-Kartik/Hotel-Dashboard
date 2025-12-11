@@ -26,7 +26,6 @@ export async function uploadImageServer(
 
     const { error } = await supabase.storage
       .from(bucket)
-      // @ts-expect-error: runtime can handle File | Buffer
       .upload(filePath, file, {
         cacheControl: "3600",
         upsert: false,

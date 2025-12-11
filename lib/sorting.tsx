@@ -1,3 +1,4 @@
+import React from "react"
 import { ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
 
 export type SortDirection = "asc" | "desc"
@@ -93,3 +94,4 @@ export function SortableHeader<T>({
     </TableHead>
   )
 }
+

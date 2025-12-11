@@ -67,7 +67,7 @@ export function EditPaymentDialog({ payment, open, onOpenChange, onSuccess }: Ed
       const [bookingsResult, guestsResult] = await Promise.all([
         supabase
           .from('bookings')
-          .select('id, checkin, checkout, guest:guests(first_name, last_name)')
+          .select('id, guest_id, checkin, checkout, guest:guests(first_name, last_name)')
           .in('status', ['confirmed', 'checked_in', 'checked_out'])
           .order('checkin', { ascending: false })
           .limit(100),
@@ -81,7 +81,7 @@ export function EditPaymentDialog({ payment, open, onOpenChange, onSuccess }: Ed
       if (bookingsResult.error) throw bookingsResult.error
       if (guestsResult.error) throw guestsResult.error
 
-      setBookings((bookingsResult.data || []) as Booking[])
+      setBookings((bookingsResult.data || []) as any[])
       setGuests((guestsResult.data || []) as Guest[])
     } catch (error) {
       logError('PAYMENT_EDIT_DIALOG_LOAD_ERROR', error, { function: 'loadData' })

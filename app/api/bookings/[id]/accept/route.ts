@@ -59,16 +59,24 @@ export async function POST(
     const guest = booking.guest as any
     if (guest?.email) {
       try {
-        await sendBookingStatusEmail(
+        const emailResult = await sendBookingStatusEmail(
           booking as any,
           'confirmed',
           guest.email,
-          `${guest.first_name || ''} ${guest.last_name || ''}`.trim()
+          `${guest.first_name || ''} ${guest.last_name || ''}`.trim() || 'Valued Guest'
         )
+        if (!emailResult.success) {
+          logError('BOOKING_ACCEPT_EMAIL_FAILED', emailResult.error, {
+            function: 'POST /api/bookings/[id]/accept',
+            bookingId,
+            recipientEmail: guest.email,
+          })
+        }
       } catch (emailError) {
         logError('BOOKING_ACCEPT_EMAIL_ERROR', emailError, {
           function: 'POST /api/bookings/[id]/accept',
           bookingId,
+          recipientEmail: guest.email,
         })
       }
     }

@@ -21,11 +21,13 @@ import {
 } from "recharts"
 import { format, subWeeks, subMonths, subYears, startOfMonth, endOfMonth, startOfYear } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useUserDemo } from "@/hooks/use-user-demo"
 import type { Booking, Payment } from "@/types"
 
 const COLORS = ["#d97706", "#059669", "#dc2626", "#2563eb", "#7c3aed"]
 
 export default function ReportsPage() {
+  const { isDemo } = useUserDemo()
   const [revenueData, setRevenueData] = useState<any[]>([])
   const [occupancyData, setOccupancyData] = useState<any[]>([])
   const [channelData, setChannelData] = useState<any[]>([])
@@ -80,7 +82,7 @@ export default function ReportsPage() {
       const roomTypes = roomTypesData || []
 
       // If no data and in demo mode, use mock data
-      if ((bookings.length === 0 && payments.length === 0) && isDemoMode()) {
+      if ((bookings.length === 0 && payments.length === 0) && isDemo) {
         const mockData = generateMockData()
         await processAnalyticsData(mockData.bookings as Booking[], mockData.payments as Payment[], mockData.roomTypes)
       } else {
@@ -89,7 +91,7 @@ export default function ReportsPage() {
     } catch (error) {
       logError("REPORTS_LOAD_ERROR", error, { function: "loadReports" })
       // If error and in demo mode, use mock data
-      if (isDemoMode()) {
+      if (isDemo) {
         const mockData = generateMockData()
         await processAnalyticsData(mockData.bookings as Booking[], mockData.payments as Payment[], mockData.roomTypes)
       }
@@ -106,7 +108,7 @@ export default function ReportsPage() {
 
     // ----- Total rooms -----
     let totalRooms = 12
-    if (!isDemoMode()) {
+    if (!isDemo) {
       const supabase = createClient()
       const { data: rooms } = await supabase.from("rooms").select("id")
       totalRooms = rooms?.length || 12

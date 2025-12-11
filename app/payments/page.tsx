@@ -18,16 +18,22 @@ import type { Payment } from "@/types"
 import { formatCurrency } from "@/lib/pricing"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import { useRealtime } from "@/lib/use-realtime"
+import { Pagination } from "@/components/ui/pagination"
+import { useUserDemo } from "@/hooks/use-user-demo"
+
+const ITEMS_PER_PAGE = 6
 
 export default function PaymentsPage() {
   const { toast } = useToast()
-  const [payments, setPayments] = useState<Payment[]>([])
+  const { isDemo } = useUserDemo()
+  const [allPayments, setAllPayments] = useState<Payment[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [dateFilter, setDateFilter] = useState("")
   const [methodFilter, setMethodFilter] = useState<string>("all")
   const [sortField, setSortField] = useState<keyof Payment | "">("")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [currentPage, setCurrentPage] = useState(1)
   const [addingPayment, setAddingPayment] = useState(false)
   const [editingPayment, setEditingPayment] = useState<Payment | null>(null)
   const [deletingPayment, setDeletingPayment] = useState<Payment | null>(null)
@@ -91,37 +97,38 @@ export default function PaymentsPage() {
         })
       }
 
-      let paymentsData: Payment[] = filteredPayments
-
-      // If no Supabase data, try mock data
-      if (paymentsData.length === 0) {
-        if (isDemoMode()) {
-          const mockData = generateMockData()
-          paymentsData = mockData.payments as Payment[]
-          
-          // Apply filters to mock data too
-          if (methodFilter !== "all") {
-            paymentsData = paymentsData.filter(p => p.payment_method === methodFilter)
-          }
-          
-          if (searchQuery) {
-            const searchLower = searchQuery.toLowerCase()
-            paymentsData = paymentsData.filter(p => 
-              p.reference_number?.toLowerCase().includes(searchLower) ||
-              p.amount.toString().includes(searchQuery)
-            )
-          }
+      if (isDemo) {
+        const mockData = generateMockData()
+        let mockPayments = mockData.payments as Payment[]
+        
+        // Apply filters to mock data
+        if (methodFilter !== "all") {
+          mockPayments = mockPayments.filter(p => p.payment_method === methodFilter)
         }
+        
+        if (searchQuery) {
+          const searchLower = searchQuery.toLowerCase()
+          mockPayments = mockPayments.filter(p => 
+            p.reference_number?.toLowerCase().includes(searchLower) ||
+            p.amount.toString().includes(searchQuery)
+          )
+        }
+        
+        setAllPayments(mockPayments)
+        setLoading(false)
+        return
       }
 
-      setPayments(paymentsData)
+      setAllPayments(filteredPayments)
+      
+      // Reset to page 1 if current page is out of bounds
+      if (currentPage > 1 && filteredPayments.length <= (currentPage - 1) * ITEMS_PER_PAGE) {
+        setCurrentPage(1)
+      }
     } catch (error) {
       logError('PAYMENTS_LOAD_ERROR', error, { function: 'loadPayments' })
-      // If error and in demo mode, use mock data
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        setPayments(mockData.payments as Payment[])
-      } else {
+      if (!isDemo) {
+        setAllPayments([])
         toast({
           title: "Error",
           description: "Failed to load payments. Please refresh the page.",
@@ -144,9 +151,9 @@ export default function PaymentsPage() {
 
   // Apply sorting when sort field/direction changes
   const sortedPayments = useMemo(() => {
-    if (!sortField) return payments
+    if (!sortField) return allPayments
     
-    const sorted = [...payments]
+    const sorted = [...allPayments]
     sorted.sort((a, b) => {
       const aVal = (a as any)[sortField]
       const bVal = (b as any)[sortField]
@@ -173,7 +180,18 @@ export default function PaymentsPage() {
       return 0
     })
     return sorted
-  }, [payments, sortField, sortDirection])
+  }, [allPayments, sortField, sortDirection])
+
+  // Paginate sorted payments
+  const totalPages = Math.ceil(sortedPayments.length / ITEMS_PER_PAGE)
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+  const paginatedPayments = sortedPayments.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, dateFilter, methodFilter])
 
   const getMethodBadgeColor = (method: string) => {
     const colors: Record<string, string> = {
@@ -226,7 +244,7 @@ export default function PaymentsPage() {
             <CardTitle className="text-sm font-medium">Total Payments</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{sortedPayments.length}</div>
+            <div className="text-2xl font-bold">{allPayments.length}</div>
             <p className="text-xs text-muted-foreground">
               All time transactions
             </p>
@@ -250,7 +268,7 @@ export default function PaymentsPage() {
           <CardContent>
             <div className="text-2xl font-bold">
               {formatCurrency(
-                payments
+                allPayments
                   .filter(p => {
                     const paymentDate = new Date(p.payment_date)
                     const now = new Date()
@@ -323,6 +341,7 @@ export default function PaymentsPage() {
               No payments found
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <Table>
                 <TableHeader>
@@ -354,7 +373,7 @@ export default function PaymentsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sortedPayments.map((payment) => {
+                  {paginatedPayments.map((payment) => {
                     const guest = (payment as any).guest
                     const booking = (payment as any).booking
                     const guestName = guest 
@@ -425,6 +444,16 @@ export default function PaymentsPage() {
                 </TableBody>
               </Table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                itemsPerPage={ITEMS_PER_PAGE}
+                totalItems={sortedPayments.length}
+              />
+            )}
+          </>
           )}
         </CardContent>
       </Card>

@@ -39,15 +39,21 @@ import { AttendanceDialog } from "@/components/staff/attendance-dialog"
 import type { Staff } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import { useRealtime } from "@/lib/use-realtime"
+import { Pagination } from "@/components/ui/pagination"
+import { useUserDemo } from "@/hooks/use-user-demo"
+
+const ITEMS_PER_PAGE = 6
 
 export default function StaffPage() {
   const { toast } = useToast()
-  const [staff, setStaff] = useState<Staff[]>([])
+  const { userEmail, isDemo } = useUserDemo()
+  const [allStaff, setAllStaff] = useState<Staff[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [sortField, setSortField] = useState<keyof Staff | "">("")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc")
+  const [currentPage, setCurrentPage] = useState(1)
   const [addingStaff, setAddingStaff] = useState(false)
   const [editingStaff, setEditingStaff] = useState<Staff | null>(null)
   const [deletingStaff, setDeletingStaff] = useState<Staff | null>(null)
@@ -72,9 +78,9 @@ export default function StaffPage() {
   }
 
   const sortedStaff = useMemo(() => {
-    if (!sortField) return staff
+    if (!sortField) return allStaff
 
-    const sorted = [...staff]
+    const sorted = [...allStaff]
     sorted.sort((a, b) => {
       const aVal = (a as any)[sortField]
       const bVal = (b as any)[sortField]
@@ -95,7 +101,18 @@ export default function StaffPage() {
       return 0
     })
     return sorted
-  }, [staff, sortField, sortDirection])
+  }, [allStaff, sortField, sortDirection])
+
+  // Paginate sorted staff
+  const totalPages = Math.ceil(sortedStaff.length / ITEMS_PER_PAGE)
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+  const paginatedStaff = sortedStaff.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, statusFilter])
 
   useEffect(() => {
     loadStaff()
@@ -112,9 +129,8 @@ export default function StaffPage() {
     try {
       setLoading(true)
       
-      if (isDemoMode()) {
+      if (isDemo) {
         const mockData = generateMockData()
-        // Generate mock staff data
         const mockStaff = Array.from({ length: 5 }, (_, i) => ({
           id: `demo-staff-${i + 1}`,
           full_name: ['John Manager', 'Sarah Receptionist', 'Mike Housekeeping', 'Priya Chef', 'Raj Security'][i],
@@ -126,7 +142,7 @@ export default function StaffPage() {
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
         }))
-        setStaff(mockStaff as Staff[])
+        setAllStaff(mockStaff as Staff[])
         setLoading(false)
         return
       }
@@ -152,43 +168,12 @@ export default function StaffPage() {
 
       const { data, error } = await query
 
-      let staffData: Staff[] = []
+      if (error) throw error
 
-      if (error || !data || data.length === 0) {
-        // If error or no data, try mock data if in demo mode
-        if (isDemoMode()) {
-          const mockData = generateMockData()
-          const mockStaff = Array.from({ length: 5 }, (_, i) => ({
-            id: `demo-staff-${i + 1}`,
-            full_name: ['John Manager', 'Sarah Receptionist', 'Mike Housekeeping', 'Priya Chef', 'Raj Security'][i],
-            email: `staff${i + 1}@sawantpalace.com`,
-            phone: `+91 98765${43210 + i}`,
-            role: ['Manager', 'Receptionist', 'Housekeeping', 'Chef', 'Security'][i],
-            department: ['Management', 'Front Desk', 'Housekeeping', 'Kitchen', 'Security'][i],
-            is_active: i < 4, // Make last one inactive for testing
-            created_at: new Date().toISOString(),
-            updated_at: new Date().toISOString(),
-          }))
-          staffData = mockStaff as Staff[]
-        } else if (data) {
-          staffData = data
-        }
-      } else {
-        staffData = data
-      }
+      let filteredStaff = (data || []) as Staff[]
 
-      // Apply filters client-side (works for both Supabase and mock data)
-      let filteredStaff = staffData
-
-      if (statusFilter !== "all") {
-        if (statusFilter === "active") {
-          filteredStaff = filteredStaff.filter(s => s.is_active === true)
-        } else if (statusFilter === "inactive") {
-          filteredStaff = filteredStaff.filter(s => s.is_active === false)
-        }
-      }
-
-      if (searchQuery) {
+      // Apply additional client-side filters if needed
+      if (searchQuery && !error) {
         const searchLower = searchQuery.toLowerCase()
         filteredStaff = filteredStaff.filter(s => 
           s.full_name?.toLowerCase().includes(searchLower) ||
@@ -198,14 +183,22 @@ export default function StaffPage() {
         )
       }
 
-      setStaff(filteredStaff)
+      setAllStaff(filteredStaff)
+      
+      // Reset to page 1 if current page is out of bounds
+      if (currentPage > 1 && filteredStaff.length <= (currentPage - 1) * ITEMS_PER_PAGE) {
+        setCurrentPage(1)
+      }
     } catch (error) {
       logError('STAFF_LOAD_ERROR', error, { function: 'loadStaff' })
-      toast({
-        title: "Error",
-        description: "Failed to load staff. Please refresh the page.",
-        variant: "destructive",
-      })
+      if (!isDemo) {
+        setAllStaff([])
+        toast({
+          title: "Error",
+          description: "Failed to load staff. Please refresh the page.",
+          variant: "destructive",
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -273,6 +266,7 @@ export default function StaffPage() {
               No staff members found. {searchQuery && "Try adjusting your search."}
             </div>
           ) : (
+            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -301,12 +295,12 @@ export default function StaffPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sortedStaff.map((member) => (
+                  {paginatedStaff.map((member) => (
                     <TableRow key={member.id}>
                       <TableCell>
                         <div className="flex items-center gap-3">
                           <Avatar className="h-10 w-10">
-                            <AvatarImage src={member.avatar_url} />
+                            <AvatarImage src={member.image_url} />
                             <AvatarFallback>
                               {getInitials(member.full_name)}
                             </AvatarFallback>
@@ -363,6 +357,16 @@ export default function StaffPage() {
                 </TableBody>
               </Table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                itemsPerPage={ITEMS_PER_PAGE}
+                totalItems={sortedStaff.length}
+              />
+            )}
+          </>
           )}
         </CardContent>
       </Card>

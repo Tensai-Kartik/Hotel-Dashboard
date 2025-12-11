@@ -36,10 +36,15 @@ import type { Review } from "@/types"
 import { format } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import { useRealtime } from "@/lib/use-realtime"
+import { Pagination } from "@/components/ui/pagination"
+import { useUserDemo } from "@/hooks/use-user-demo"
+
+const ITEMS_PER_PAGE = 6
 
 export default function ReviewsPage() {
   const { toast } = useToast()
-  const [reviews, setReviews] = useState<Review[]>([])
+  const { isDemo } = useUserDemo()
+  const [allReviews, setAllReviews] = useState<Review[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [ratingFilter, setRatingFilter] = useState<string>("all")
@@ -47,6 +52,7 @@ export default function ReviewsPage() {
   const [sourceFilter, setSourceFilter] = useState<string>("all")
   const [sortField, setSortField] = useState<keyof Review | "">("")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("desc")
+  const [currentPage, setCurrentPage] = useState(1)
   const [addingReview, setAddingReview] = useState(false)
   const [editingReview, setEditingReview] = useState<Review | null>(null)
 
@@ -69,9 +75,9 @@ export default function ReviewsPage() {
   }
 
   const sortedReviews = useMemo(() => {
-    if (!sortField) return reviews
+    if (!sortField) return allReviews
 
-    const sorted = [...reviews]
+    const sorted = [...allReviews]
     sorted.sort((a, b) => {
       const aVal = (a as any)[sortField]
       const bVal = (b as any)[sortField]
@@ -101,7 +107,18 @@ export default function ReviewsPage() {
       return 0
     })
     return sorted
-  }, [reviews, sortField, sortDirection])
+  }, [allReviews, sortField, sortDirection])
+
+  // Paginate sorted reviews
+  const totalPages = Math.ceil(sortedReviews.length / ITEMS_PER_PAGE)
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+  const paginatedReviews = sortedReviews.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, ratingFilter, statusFilter, sourceFilter])
 
   useEffect(() => {
     loadReviews()
@@ -121,8 +138,7 @@ export default function ReviewsPage() {
 
       if (error) throw error
 
-      // If no data and in demo mode, use mock data
-      if ((!data || data.length === 0) && isDemoMode()) {
+      if (isDemo) {
         const mockData = generateMockData()
         const mockReviews = Array.from({ length: 8 }, (_, i) => ({
           id: `demo-review-${i + 1}`,
@@ -137,17 +153,27 @@ export default function ReviewsPage() {
           created_at: new Date(Date.now() - Math.random() * 90 * 24 * 60 * 60 * 1000).toISOString(),
           updated_at: new Date().toISOString(),
         }))
-        setReviews(mockReviews as Review[])
-      } else {
-        setReviews(data || [])
+        setAllReviews(mockReviews as Review[])
+        setLoading(false)
+        return
+      }
+
+      setAllReviews(data || [])
+      
+      // Reset to page 1 if current page is out of bounds
+      if (currentPage > 1 && (data?.length || 0) <= (currentPage - 1) * ITEMS_PER_PAGE) {
+        setCurrentPage(1)
       }
     } catch (error) {
       logError('REVIEWS_LOAD_ERROR', error, { function: 'loadReviews' })
-      toast({
-        title: "Error",
-        description: "Failed to load reviews. Please refresh the page.",
-        variant: "destructive",
-      })
+      if (!isDemo) {
+        setAllReviews([])
+        toast({
+          title: "Error",
+          description: "Failed to load reviews. Please refresh the page.",
+          variant: "destructive",
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -276,6 +302,7 @@ export default function ReviewsPage() {
               No reviews found. {searchQuery && "Try adjusting your search."}
             </div>
           ) : (
+            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -315,7 +342,7 @@ export default function ReviewsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sortedReviews.map((review) => (
+                  {paginatedReviews.map((review) => (
                     <TableRow key={review.id}>
                       <TableCell>
                         <div className="font-medium">{review.guest_name}</div>
@@ -334,7 +361,7 @@ export default function ReviewsPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <span className="text-sm">{review.room_type || 'N/A'}</span>
+                        <span className="text-sm">{review.room_type?.name || 'N/A'}</span>
                       </TableCell>
                       <TableCell>
                         <Badge variant="outline">{review.source}</Badge>
@@ -383,6 +410,16 @@ export default function ReviewsPage() {
                 </TableBody>
               </Table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                itemsPerPage={ITEMS_PER_PAGE}
+                totalItems={sortedReviews.length}
+              />
+            )}
+          </>
           )}
         </CardContent>
       </Card>

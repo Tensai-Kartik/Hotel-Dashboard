@@ -6,6 +6,7 @@ import { Users, Bed, Calendar, Clock } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { format } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
+import { useUserDemo } from "@/hooks/use-user-demo"
 
 interface DashboardStatsProps {
   availableRooms: number
@@ -22,6 +23,7 @@ export function DashboardStats({
   todaysCheckOuts: initialTodaysCheckOuts,
   pendingBookings: initialPendingBookings,
 }: DashboardStatsProps) {
+  const { isDemo } = useUserDemo()
   const [availableRooms, setAvailableRooms] = useState(initialAvailableRooms)
   const [totalRooms, setTotalRooms] = useState(initialTotalRooms)
   const [todaysCheckIns, setTodaysCheckIns] = useState(initialTodaysCheckIns)
@@ -37,7 +39,7 @@ export function DashboardStats({
 
   const loadStats = async () => {
     try {
-      if (isDemoMode()) {
+      if (isDemo) {
         const mockData = generateMockData()
         const rooms = mockData.rooms as any[]
         const bookings = mockData.bookings as any[]

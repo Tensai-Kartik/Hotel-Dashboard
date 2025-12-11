@@ -37,10 +37,15 @@ import { DeleteRoomDialog } from "@/components/rooms/delete-room-dialog"
 import type { Room } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import { useRealtime } from "@/lib/use-realtime"
+import { Pagination } from "@/components/ui/pagination"
+import { useUserDemo } from "@/hooks/use-user-demo"
+
+const ITEMS_PER_PAGE = 6
 
 export default function RoomsPage() {
   const { toast } = useToast()
-  const [rooms, setRooms] = useState<any[]>([])
+  const { isDemo } = useUserDemo()
+  const [allRooms, setAllRooms] = useState<any[]>([])
   const [roomTypes, setRoomTypes] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
@@ -48,6 +53,7 @@ export default function RoomsPage() {
   const [roomTypeFilter, setRoomTypeFilter] = useState<string>("all")
   const [sortField, setSortField] = useState<keyof Room | "">("")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc")
+  const [currentPage, setCurrentPage] = useState(1)
   const [addingRoom, setAddingRoom] = useState(false)
   const [editingRoom, setEditingRoom] = useState<any>(null)
   const [deletingRoom, setDeletingRoom] = useState<any>(null)
@@ -71,9 +77,9 @@ export default function RoomsPage() {
   }
 
   const sortedRooms = useMemo(() => {
-    if (!sortField) return rooms
+    if (!sortField) return allRooms
 
-    const sorted = [...rooms]
+    const sorted = [...allRooms]
     sorted.sort((a, b) => {
       let aVal = (a as any)[sortField]
       let bVal = (b as any)[sortField]
@@ -100,7 +106,18 @@ export default function RoomsPage() {
       return 0
     })
     return sorted
-  }, [rooms, sortField, sortDirection])
+  }, [allRooms, sortField, sortDirection])
+
+  // Paginate sorted rooms
+  const totalPages = Math.ceil(sortedRooms.length / ITEMS_PER_PAGE)
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+  const paginatedRooms = sortedRooms.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, statusFilter, roomTypeFilter])
 
   useEffect(() => {
     loadRooms()
@@ -116,7 +133,7 @@ export default function RoomsPage() {
 
   const loadRoomTypes = async () => {
     try {
-      if (isDemoMode()) {
+      if (isDemo) {
         const mockData = generateMockData()
         setRoomTypes(mockData.roomTypes)
         return
@@ -153,23 +170,31 @@ export default function RoomsPage() {
 
       const { data, error } = await query
 
-      let roomsData: Room[] = []
-
-      // Check if we need to use mock data
-      if (error || !data || data.length === 0) {
-        if (isDemoMode()) {
-          const mockData = generateMockData()
-          roomsData = mockData.rooms as Room[]
-        } else if (data) {
-          roomsData = data
+      if (isDemo) {
+        const mockData = generateMockData()
+        let filteredRooms = mockData.rooms as Room[]
+        
+        if (statusFilter !== "all") {
+          filteredRooms = filteredRooms.filter(r => r.status === statusFilter)
         }
-      } else {
-        roomsData = data
+        if (roomTypeFilter !== "all") {
+          filteredRooms = filteredRooms.filter(r => (r as any).room_type_id === roomTypeFilter)
+        }
+        if (searchQuery) {
+          const searchLower = searchQuery.toLowerCase()
+          filteredRooms = filteredRooms.filter(r => r.room_number?.toLowerCase().includes(searchLower))
+        }
+        
+        setAllRooms(filteredRooms)
+        setLoading(false)
+        return
       }
 
-      // Apply filters client-side (works for both Supabase and mock data)
-      let filteredRooms = roomsData
+      if (error) throw error
 
+      let filteredRooms = (data || []) as Room[]
+
+      // Apply filters client-side
       if (statusFilter !== "all") {
         filteredRooms = filteredRooms.filter(r => r.status === statusFilter)
       }
@@ -188,25 +213,16 @@ export default function RoomsPage() {
         )
       }
 
-      setRooms(filteredRooms)
+      setAllRooms(filteredRooms)
+      
+      // Reset to page 1 if current page is out of bounds
+      if (currentPage > 1 && filteredRooms.length <= (currentPage - 1) * ITEMS_PER_PAGE) {
+        setCurrentPage(1)
+      }
     } catch (error) {
       logError('ROOMS_LOAD_ERROR', error, { function: 'loadRooms' })
-      // Try to load mock data if error
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        let filtered = mockData.rooms as Room[]
-        if (statusFilter !== "all") {
-          filtered = filtered.filter(r => r.status === statusFilter)
-        }
-        if (roomTypeFilter !== "all") {
-          filtered = filtered.filter(r => (r as any).room_type_id === roomTypeFilter)
-        }
-        if (searchQuery) {
-          const searchLower = searchQuery.toLowerCase()
-          filtered = filtered.filter(r => r.room_number?.toLowerCase().includes(searchLower))
-        }
-        setRooms(filtered)
-      } else {
+      if (!isDemo) {
+        setAllRooms([])
         toast({
           title: "Error",
           description: "Failed to load rooms. Please refresh the page.",
@@ -301,6 +317,7 @@ export default function RoomsPage() {
               No rooms found. {searchQuery && "Try adjusting your search."}
             </div>
           ) : (
+            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -338,7 +355,7 @@ export default function RoomsPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sortedRooms.map((room) => (
+                  {paginatedRooms.map((room) => (
                     <TableRow key={room.id}>
                       <TableCell className="font-medium">{room.room_number}</TableCell>
                       <TableCell>
@@ -384,6 +401,16 @@ export default function RoomsPage() {
                 </TableBody>
               </Table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                itemsPerPage={ITEMS_PER_PAGE}
+                totalItems={sortedRooms.length}
+              />
+            )}
+          </>
           )}
         </CardContent>
       </Card>

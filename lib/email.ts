@@ -19,9 +19,9 @@ export async function sendBookingStatusEmail(
     const fromEmail = getFromEmail()
     
     const subjects: Record<string, string> = {
-      confirmed: 'Your booking at Sawant Palace – Confirmed',
-      rejected: 'Your booking request at Sawant Palace',
-      cancelled: 'Booking cancellation confirmation – Sawant Palace',
+      confirmed: '🎉 Your Booking is Confirmed! Welcome to Sawant Palace',
+      rejected: 'Your Booking Request - Sawant Palace',
+      cancelled: 'Booking Cancellation Confirmation - Sawant Palace',
     }
 
     const subject = subjects[status] || subjects.confirmed

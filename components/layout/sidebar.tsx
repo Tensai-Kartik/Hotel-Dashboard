@@ -39,7 +39,7 @@ const navItems = [
 const BRANDING_CACHE_KEY = 'hotel_branding_cache'
 const BRANDING_CACHE_TIMEOUT = 5 * 60 * 1000 // 5 minutes
 
-// Initialize branding from cache immediately (before component mounts)
+// Get branding from cache (only call on client side after mount)
 function getInitialBranding() {
   if (typeof window === 'undefined') {
     return { name: "Sawant Palace", logoUrl: null }
@@ -68,13 +68,21 @@ export const Sidebar = React.memo(function Sidebar() {
   const [isOpen, setIsOpen] = useState(true)
   const [isMobile, setIsMobile] = useState(false)
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
+  const [mounted, setMounted] = useState(false)
   
-  // Initialize from cache immediately to prevent flicker
-  const initialBranding = useMemo(() => getInitialBranding(), [])
-  const [hotelName, setHotelName] = useState(initialBranding.name)
-  const [logoUrl, setLogoUrl] = useState<string | null>(initialBranding.logoUrl)
+  // Initialize with default values to prevent hydration mismatch
+  // Will be updated after mount from cache/API
+  const [hotelName, setHotelName] = useState("Sawant Palace")
+  const [logoUrl, setLogoUrl] = useState<string | null>(null)
 
   useEffect(() => {
+    setMounted(true)
+    
+    // Load initial branding from cache after mount
+    const initialBranding = getInitialBranding()
+    setHotelName(initialBranding.name)
+    setLogoUrl(initialBranding.logoUrl)
+    
     const checkMobile = () => {
       setIsMobile(window.innerWidth < 768)
       if (window.innerWidth >= 768) {
@@ -165,7 +173,7 @@ export const Sidebar = React.memo(function Sidebar() {
         {/* Mobile Header */}
         <div className="fixed top-0 left-0 right-0 z-50 h-16 bg-card border-b flex items-center justify-between px-4 md:hidden">
           <div className="flex items-center gap-2">
-            {logoUrl && (
+            {mounted && logoUrl && (
               <img
                 src={logoUrl}
                 alt={hotelName}
@@ -260,7 +268,7 @@ export const Sidebar = React.memo(function Sidebar() {
     >
       <div className="flex h-full flex-col">
         <div className="flex flex-col border-b px-6 py-3 gap-2">
-          {logoUrl && isOpen && (
+          {mounted && logoUrl && isOpen && (
             <div className="h-12 mb-2">
               <img
                 src={logoUrl}
@@ -279,12 +287,12 @@ export const Sidebar = React.memo(function Sidebar() {
                 {hotelName}
               </h1>
             )}
-            {!isOpen && !logoUrl && (
+            {!isOpen && !(mounted && logoUrl) && (
               <div className="w-8 h-8 rounded bg-primary flex items-center justify-center text-primary-foreground font-bold">
                 SP
               </div>
             )}
-            {!isOpen && logoUrl && (
+            {!isOpen && mounted && logoUrl && (
               <div className="w-8 h-8 rounded overflow-hidden flex items-center justify-center">
                 <img
                   src={logoUrl}

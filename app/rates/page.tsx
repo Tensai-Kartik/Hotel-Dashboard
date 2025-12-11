@@ -28,14 +28,26 @@ import { DeleteRateDialog } from "@/components/rates/delete-rate-dialog"
 import type { Rate } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import { useRealtime } from "@/lib/use-realtime"
+import { Pagination } from "@/components/ui/pagination"
+import { useUserDemo } from "@/hooks/use-user-demo"
+
+const ITEMS_PER_PAGE = 6
 
 export default function RatesPage() {
   const { toast } = useToast()
-  const [rates, setRates] = useState<Rate[]>([])
+  const { isDemo } = useUserDemo()
+  const [allRates, setAllRates] = useState<Rate[]>([])
   const [loading, setLoading] = useState(true)
+  const [currentPage, setCurrentPage] = useState(1)
   const [addingRate, setAddingRate] = useState(false)
   const [editingRate, setEditingRate] = useState<Rate | null>(null)
   const [deletingRate, setDeletingRate] = useState<Rate | null>(null)
+
+  // Paginate rates
+  const totalPages = Math.ceil(allRates.length / ITEMS_PER_PAGE)
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+  const paginatedRates = allRates.slice(startIndex, endIndex)
 
   useEffect(() => {
     loadRates()
@@ -66,8 +78,7 @@ export default function RatesPage() {
 
       if (error) throw error
 
-      // If no data and in demo mode, use mock data
-      if ((!data || data.length === 0) && isDemoMode()) {
+      if (isDemo) {
         const mockData = generateMockData()
         const mockRates = mockData.roomTypes.map((rt: any, i: number) => ({
           id: `demo-rate-${i + 1}`,
@@ -82,17 +93,27 @@ export default function RatesPage() {
           updated_at: new Date().toISOString(),
           room_type: rt,
         }))
-        setRates(mockRates as Rate[])
-      } else {
-        setRates(data || [])
+        setAllRates(mockRates as Rate[])
+        setLoading(false)
+        return
+      }
+
+      setAllRates(data || [])
+      
+      // Reset to page 1 if current page is out of bounds
+      if (currentPage > 1 && (data?.length || 0) <= (currentPage - 1) * ITEMS_PER_PAGE) {
+        setCurrentPage(1)
       }
     } catch (error) {
       logError('RATES_LOAD_ERROR', error, { function: 'loadRates' })
-      toast({
-        title: "Error",
-        description: "Failed to load rates. Please refresh the page.",
-        variant: "destructive",
-      })
+      if (!isDemo) {
+        setAllRates([])
+        toast({
+          title: "Error",
+          description: "Failed to load rates. Please refresh the page.",
+          variant: "destructive",
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -121,11 +142,12 @@ export default function RatesPage() {
             <div className="text-center py-8 text-muted-foreground">
               Loading rates...
             </div>
-          ) : rates.length === 0 ? (
+          ) : allRates.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No rates found. Add your first rate to get started.
             </div>
           ) : (
+            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -140,7 +162,7 @@ export default function RatesPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {rates.map((rate) => (
+                  {paginatedRates.map((rate) => (
                     <TableRow key={rate.id}>
                       <TableCell className="font-medium">{rate.name}</TableCell>
                       <TableCell>
@@ -193,6 +215,16 @@ export default function RatesPage() {
                 </TableBody>
               </Table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                itemsPerPage={ITEMS_PER_PAGE}
+                totalItems={allRates.length}
+              />
+            )}
+          </>
           )}
         </CardContent>
       </Card>

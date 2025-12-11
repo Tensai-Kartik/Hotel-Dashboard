@@ -37,16 +37,22 @@ import type { Guest } from "@/types"
 import { format } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
 import { useRealtime } from "@/lib/use-realtime"
+import { Pagination } from "@/components/ui/pagination"
+import { useUserDemo } from "@/hooks/use-user-demo"
+
+const ITEMS_PER_PAGE = 6
 
 export default function GuestsPage() {
   const { toast } = useToast()
-  const [guests, setGuests] = useState<Guest[]>([])
+  const { isDemo } = useUserDemo()
+  const [allGuests, setAllGuests] = useState<Guest[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [roomTypeFilter, setRoomTypeFilter] = useState<string>("all")
   const [roomTypes, setRoomTypes] = useState<any[]>([])
   const [sortField, setSortField] = useState<keyof Guest | "">("")
   const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc")
+  const [currentPage, setCurrentPage] = useState(1)
   const [addingGuest, setAddingGuest] = useState(false)
   const [editingGuest, setEditingGuest] = useState<Guest | null>(null)
   const [deletingGuest, setDeletingGuest] = useState<Guest | null>(null)
@@ -70,9 +76,9 @@ export default function GuestsPage() {
   }
 
   const sortedGuests = useMemo(() => {
-    if (!sortField) return guests
+    if (!sortField) return allGuests
 
-    const sorted = [...guests]
+    const sorted = [...allGuests]
     sorted.sort((a, b) => {
       let aVal = (a as any)[sortField]
       let bVal = (b as any)[sortField]
@@ -102,7 +108,18 @@ export default function GuestsPage() {
       return 0
     })
     return sorted
-  }, [guests, sortField, sortDirection])
+  }, [allGuests, sortField, sortDirection])
+
+  // Paginate sorted guests
+  const totalPages = Math.ceil(sortedGuests.length / ITEMS_PER_PAGE)
+  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
+  const endIndex = startIndex + ITEMS_PER_PAGE
+  const paginatedGuests = sortedGuests.slice(startIndex, endIndex)
+
+  // Reset to page 1 when filters change
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [searchQuery, roomTypeFilter])
 
   useEffect(() => {
     loadGuests()
@@ -118,7 +135,7 @@ export default function GuestsPage() {
 
   const loadRoomTypes = async () => {
     try {
-      if (isDemoMode()) {
+      if (isDemo) {
         const mockData = generateMockData()
         setRoomTypes(mockData.roomTypes)
         return
@@ -168,7 +185,7 @@ const loadGuests = async () => {
     if (guestsError) throw guestsError
 
     if (!guests?.length) {
-      setGuests([])
+      setAllGuests([])
       return
     }
 
@@ -252,55 +269,54 @@ const loadGuests = async () => {
       )
     }
 
-    let guestsData: Guest[] = filteredData
-
-    // If no Supabase data, try mock data
-    if (guestsData.length === 0) {
-      if (isDemoMode()) {
-        const mockData = generateMockData()
-        let mockGuests = mockData.guests as Guest[]
-        
-        // Apply filters to mock data too (only show accepted guests in mock data too)
-        mockGuests = mockGuests.filter((guest: any) => {
-          const guestBookings = guest.bookings || []
-          if (guestBookings.length === 0) return true
-          const hasAcceptedBooking = guestBookings.some((b: any) => 
-            ['confirmed', 'checked_in', 'checked_out'].includes(b.status)
+    if (isDemo) {
+      const mockData = generateMockData()
+      let mockGuests = mockData.guests as Guest[]
+      
+      // Apply filters to mock data
+      mockGuests = mockGuests.filter((guest: any) => {
+        const guestBookings = guest.bookings || []
+        if (guestBookings.length === 0) return true
+        const hasAcceptedBooking = guestBookings.some((b: any) => 
+          ['confirmed', 'checked_in', 'checked_out'].includes(b.status)
+        )
+        return hasAcceptedBooking
+      })
+      
+      if (roomTypeFilter !== "all") {
+        mockGuests = mockGuests.filter((guest: any) => 
+          guest.bookings?.some((booking:any) => 
+            booking.room_type_id === roomTypeFilter
           )
-          return hasAcceptedBooking
-        })
-        
-        if (roomTypeFilter !== "all") {
-          mockGuests = mockGuests.filter((guest: any) => 
-            guest.bookings?.some((booking:any) => 
-              booking.room_type_id === roomTypeFilter
-            )
-          )
-        }
-        
-        if (searchQuery) {
-          const searchLower = searchQuery.toLowerCase()
-          mockGuests = mockGuests.filter((guest: any) => 
-            guest.first_name?.toLowerCase().includes(searchLower) ||
-            guest.last_name?.toLowerCase().includes(searchLower) ||
-            guest.email?.toLowerCase().includes(searchLower) ||
-            guest.phone?.toLowerCase().includes(searchLower)
-          )
-        }
-        
-        guestsData = mockGuests
+        )
       }
+      
+      if (searchQuery) {
+        const searchLower = searchQuery.toLowerCase()
+        mockGuests = mockGuests.filter((guest: any) => 
+          guest.first_name?.toLowerCase().includes(searchLower) ||
+          guest.last_name?.toLowerCase().includes(searchLower) ||
+          guest.email?.toLowerCase().includes(searchLower) ||
+          guest.phone?.toLowerCase().includes(searchLower)
+        )
+      }
+      
+      setAllGuests(mockGuests)
+      setLoading(false)
+      return
     }
 
-    setGuests(guestsData)
+    setAllGuests(filteredData)
+    
+    // Reset to page 1 if current page is out of bounds
+    if (currentPage > 1 && filteredData.length <= (currentPage - 1) * ITEMS_PER_PAGE) {
+      setCurrentPage(1)
+    }
 
   } catch (error) {
     logError('GUESTS_LOAD_ERROR', error, { function: 'loadGuests' })
-    // If error and in demo mode, use mock data
-    if (isDemoMode()) {
-      const mockData = generateMockData()
-      setGuests(mockData.guests as Guest[])
-    } else {
+      if (!isDemo) {
+      setAllGuests([])
       toast({
         title: "Error",
         description: "Failed to load guests. Please try again.",
@@ -418,6 +434,7 @@ const loadGuests = async () => {
               No guests found. {searchQuery && "Try adjusting your search."}
             </div>
           ) : (
+            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -433,7 +450,7 @@ const loadGuests = async () => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {sortedGuests.map((guest, index) => {
+                  {paginatedGuests.map((guest, index) => {
                     const lastBooking = getLastBooking(guest)
                     const currentBooking = getCurrentBooking(guest)
                     const activeBooking = currentBooking || lastBooking
@@ -454,7 +471,7 @@ const loadGuests = async () => {
 
                     return (
                       <TableRow key={guest.id} className="animate-slide-up">
-                        <TableCell className="font-medium">{index + 1}</TableCell>
+                        <TableCell className="font-medium">{startIndex + index + 1}</TableCell>
                         <TableCell>
                           <div className="flex items-center gap-3">
                             <Avatar className="h-8 w-8">
@@ -538,6 +555,16 @@ const loadGuests = async () => {
                 </TableBody>
               </Table>
             </div>
+            {totalPages > 1 && (
+              <Pagination
+                currentPage={currentPage}
+                totalPages={totalPages}
+                onPageChange={setCurrentPage}
+                itemsPerPage={ITEMS_PER_PAGE}
+                totalItems={sortedGuests.length}
+              />
+            )}
+          </>
           )}
         </CardContent>
       </Card>
