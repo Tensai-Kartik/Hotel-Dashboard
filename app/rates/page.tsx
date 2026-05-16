@@ -27,59 +27,26 @@ import { EditRateDialog } from "@/components/rates/edit-rate-dialog"
 import { DeleteRateDialog } from "@/components/rates/delete-rate-dialog"
 import type { Rate } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
-import { useRealtime } from "@/lib/use-realtime"
-import { Pagination } from "@/components/ui/pagination"
-import { useUserDemo } from "@/hooks/use-user-demo"
-
-const ITEMS_PER_PAGE = 6
 
 export default function RatesPage() {
   const { toast } = useToast()
-  const { isDemo } = useUserDemo()
-  const [allRates, setAllRates] = useState<Rate[]>([])
+  const [rates, setRates] = useState<Rate[]>([])
   const [loading, setLoading] = useState(true)
-  const [currentPage, setCurrentPage] = useState(1)
   const [addingRate, setAddingRate] = useState(false)
   const [editingRate, setEditingRate] = useState<Rate | null>(null)
   const [deletingRate, setDeletingRate] = useState<Rate | null>(null)
-
-  // Paginate rates
-  const totalPages = Math.ceil(allRates.length / ITEMS_PER_PAGE)
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
-  const endIndex = startIndex + ITEMS_PER_PAGE
-  const paginatedRates = allRates.slice(startIndex, endIndex)
 
   useEffect(() => {
     loadRates()
   }, [])
 
-  // Subscribe to real-time updates
-  useRealtime({
-    table: 'rates',
-    onInsert: () => loadRates(),
-    onUpdate: () => loadRates(),
-    onDelete: () => loadRates(),
-    enabled: !isDemoMode(),
-  })
-
   const loadRates = async () => {
     try {
       setLoading(true)
       
-      const supabase = createClient()
-      
-      const { data, error } = await supabase
-        .from('rates')
-        .select(`
-          *,
-          room_type:room_types(name)
-        `)
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-
-      if (isDemo) {
+      if (isDemoMode()) {
         const mockData = generateMockData()
+        // Generate mock rates
         const mockRates = mockData.roomTypes.map((rt: any, i: number) => ({
           id: `demo-rate-${i + 1}`,
           name: `${rt.name} Rate`,
@@ -93,27 +60,30 @@ export default function RatesPage() {
           updated_at: new Date().toISOString(),
           room_type: rt,
         }))
-        setAllRates(mockRates as Rate[])
+        setRates(mockRates as Rate[])
         setLoading(false)
         return
       }
-
-      setAllRates(data || [])
       
-      // Reset to page 1 if current page is out of bounds
-      if (currentPage > 1 && (data?.length || 0) <= (currentPage - 1) * ITEMS_PER_PAGE) {
-        setCurrentPage(1)
-      }
+      const supabase = createClient()
+      
+      const { data, error } = await supabase
+        .from('rates')
+        .select(`
+          *,
+          room_type:room_types(name)
+        `)
+        .order('created_at', { ascending: false })
+
+      if (error) throw error
+      setRates(data || [])
     } catch (error) {
       logError('RATES_LOAD_ERROR', error, { function: 'loadRates' })
-      if (!isDemo) {
-        setAllRates([])
-        toast({
-          title: "Error",
-          description: "Failed to load rates. Please refresh the page.",
-          variant: "destructive",
-        })
-      }
+      toast({
+        title: "Error",
+        description: "Failed to load rates. Please refresh the page.",
+        variant: "destructive",
+      })
     } finally {
       setLoading(false)
     }
@@ -136,18 +106,21 @@ export default function RatesPage() {
 
       <Card>
         <CardHeader>
+          <CardTitle>Rate Management</CardTitle>
+          <CardDescription>
+            Room types and service pricing
+          </CardDescription>
         </CardHeader>
         <CardContent>
           {loading ? (
             <div className="text-center py-8 text-muted-foreground">
               Loading rates...
             </div>
-          ) : allRates.length === 0 ? (
+          ) : rates.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No rates found. Add your first rate to get started.
             </div>
           ) : (
-            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
@@ -162,7 +135,7 @@ export default function RatesPage() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginatedRates.map((rate) => (
+                  {rates.map((rate) => (
                     <TableRow key={rate.id}>
                       <TableCell className="font-medium">{rate.name}</TableCell>
                       <TableCell>
@@ -215,16 +188,6 @@ export default function RatesPage() {
                 </TableBody>
               </Table>
             </div>
-            {totalPages > 1 && (
-              <Pagination
-                currentPage={currentPage}
-                totalPages={totalPages}
-                onPageChange={setCurrentPage}
-                itemsPerPage={ITEMS_PER_PAGE}
-                totalItems={allRates.length}
-              />
-            )}
-          </>
           )}
         </CardContent>
       </Card>

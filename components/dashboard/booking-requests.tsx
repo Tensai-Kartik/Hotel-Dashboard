@@ -8,32 +8,15 @@ import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
 import type { Booking } from "@/types"
-import { Check, X, ChevronLeft, ChevronRight } from "lucide-react"
+import { Check, X } from "lucide-react"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
-import { DeclineBookingDialog } from "@/components/bookings/decline-booking-dialog"
-import { AssignRoomDialog } from "@/components/bookings/assign-room-dialog"
-import { useRealtime } from "@/lib/use-realtime"
-import { useUserDemo } from "@/hooks/use-user-demo"
-
-const ITEMS_PER_PAGE = 5
 
 export function BookingRequests() {
   const router = useRouter()
   const { toast } = useToast()
-  const { isDemo } = useUserDemo()
-  const [allBookings, setAllBookings] = useState<Booking[]>([])
-  const [totalCount, setTotalCount] = useState(0)
-  const [currentPage, setCurrentPage] = useState(1)
+  const [bookings, setBookings] = useState<Booking[]>([])
   const [loading, setLoading] = useState(true)
   const [processing, setProcessing] = useState<string | null>(null)
-  const [decliningBooking, setDecliningBooking] = useState<Booking | null>(null)
-  const [assigningRoom, setAssigningRoom] = useState<Booking | null>(null)
-  
-  // Calculate paginated bookings
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
-  const endIndex = startIndex + ITEMS_PER_PAGE
-  const bookings = allBookings.slice(startIndex, endIndex)
-  const totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE)
 
   useEffect(() => {
     loadBookings()
@@ -42,37 +25,22 @@ export function BookingRequests() {
     return () => clearInterval(interval)
   }, [])
 
-  // Subscribe to real-time updates for bookings
-  useRealtime({
-    table: 'bookings',
-    onInsert: () => loadBookings(),
-    onUpdate: (payload: any) => {
-      // Only reload if status changed to/from pending
-      if (payload.new?.status === 'pending' || payload.old?.status === 'pending') {
-        loadBookings()
-      }
-    },
-    enabled: !isDemo,
-  })
-
   const loadBookings = async () => {
     try {
       setLoading(true)
       
-      const supabase = createClient()
-      
-      if (isDemo) {
-        // Demo mode: use mock data
+      if (isDemoMode()) {
         const mockData = generateMockData()
+        // Filter for pending bookings only
         const pendingBookings = mockData.bookings.filter(
           (b: any) => b.status === 'pending'
         ) as Booking[]
-        setAllBookings(pendingBookings)
-        setTotalCount(pendingBookings.length)
+        setBookings(pendingBookings.slice(0, 5))
+        setLoading(false)
         return
       }
 
-      // Production mode: only load from Supabase, no mock data fallback
+      const supabase = createClient()
       const { data, error } = await supabase
         .from('bookings')
         .select(`
@@ -82,23 +50,12 @@ export function BookingRequests() {
         `)
         .eq('status', 'pending')
         .order('created_at', { ascending: false })
+        .limit(5)
 
       if (error) throw error
-
-      setAllBookings(data || [])
-      setTotalCount(data?.length || 0)
-      
-      // Reset to first page if current page is out of bounds
-      if (currentPage > 1 && (data?.length || 0) <= startIndex) {
-        setCurrentPage(1)
-      }
+      setBookings(data || [])
     } catch (error) {
       logError('BOOKING_REQUESTS_LOAD_ERROR', error, { function: 'loadBookings' })
-      // Production mode: don't fall back to mock data on error
-      if (!isDemo) {
-        setAllBookings([])
-        setTotalCount(0)
-      }
     } finally {
       setLoading(false)
     }
@@ -108,13 +65,9 @@ export function BookingRequests() {
     try {
       setProcessing(bookingId)
       
-      // Check if this is a demo booking (starts with 'demo-')
-      const booking = allBookings.find(b => b.id === bookingId)
-      const isDemoBooking = booking?.id?.startsWith('demo-')
-
-      if (isDemoBooking && isDemo) {
-        // Only handle demo mode for actual demo bookings
-        setAllBookings(allBookings.filter(b => b.id !== bookingId))
+      if (isDemoMode()) {
+        // In demo mode, just remove from list
+        setBookings(bookings.filter(b => b.id !== bookingId))
         toast({
           title: "Success (Demo)",
           description: "Booking has been confirmed (demo mode).",
@@ -123,7 +76,6 @@ export function BookingRequests() {
         return
       }
 
-      // Process real booking from Supabase
       const response = await fetch(`/api/bookings/${bookingId}/accept`, {
         method: 'POST',
       })
@@ -139,28 +91,8 @@ export function BookingRequests() {
         description: "Booking has been confirmed and guest has been notified.",
       })
 
-      // Find the booking and open room assignment dialog
-      if (booking) {
-        // Fetch updated booking data with guest and room_type relations
-        const supabase = createClient()
-        const { data: updatedBooking } = await supabase
-          .from('bookings')
-          .select(`
-            *,
-            guest:guests(*),
-            room_type:room_types(*)
-          `)
-          .eq('id', bookingId)
-          .maybeSingle()
-
-        if (updatedBooking) {
-          setAssigningRoom(updatedBooking as Booking)
-        }
-      }
-
       // Remove from list and refresh
-      setAllBookings(allBookings.filter(b => b.id !== bookingId))
-      setTotalCount(totalCount - 1)
+      setBookings(bookings.filter(b => b.id !== bookingId))
       router.refresh()
     } catch (error) {
       logError('BOOKING_ACCEPT_HANDLER_ERROR', error, {
@@ -177,44 +109,22 @@ export function BookingRequests() {
     }
   }
 
-  const handleRoomAssigned = () => {
-    setAssigningRoom(null)
-    // Reload bookings to refresh the list
-    loadBookings()
-    router.refresh()
-  }
-
-  const handleDeclineClick = (bookingId: string) => {
-    const booking = allBookings.find(b => b.id === bookingId)
-    if (booking) {
-      setDecliningBooking(booking)
-    }
-  }
-
-  const handleDeclineConfirm = async () => {
-    if (!decliningBooking) return
-
+  const handleDecline = async (bookingId: string) => {
     try {
-      setProcessing(decliningBooking.id)
+      setProcessing(bookingId)
       
-      // Check if this is a demo booking
-      const isDemoBooking = decliningBooking.id?.startsWith('demo-')
-
-      if (isDemoBooking && isDemo) {
-        // Only handle demo mode for actual demo bookings
-        setAllBookings(allBookings.filter(b => b.id !== decliningBooking.id))
-        setTotalCount(totalCount - 1)
+      if (isDemoMode()) {
+        // In demo mode, just remove from list
+        setBookings(bookings.filter(b => b.id !== bookingId))
         toast({
           title: "Success (Demo)",
           description: "Booking has been declined (demo mode).",
         })
-        setDecliningBooking(null)
         setProcessing(null)
         return
       }
 
-      // Process real booking from Supabase
-      const response = await fetch(`/api/bookings/${decliningBooking.id}/decline`, {
+      const response = await fetch(`/api/bookings/${bookingId}/decline`, {
         method: 'POST',
       })
 
@@ -230,15 +140,12 @@ export function BookingRequests() {
       })
 
       // Remove from list and refresh
-      setAllBookings(allBookings.filter(b => b.id !== decliningBooking.id))
-      setTotalCount(totalCount - 1)
-      setDecliningBooking(null)
-      loadBookings() // Reload to get fresh data
+      setBookings(bookings.filter(b => b.id !== bookingId))
       router.refresh()
     } catch (error) {
       logError('BOOKING_DECLINE_HANDLER_ERROR', error, {
-        function: 'handleDeclineConfirm',
-        bookingId: decliningBooking.id,
+        function: 'handleDecline',
+        bookingId,
       })
       toast({
         title: "Error",
@@ -280,111 +187,52 @@ export function BookingRequests() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between">
-          <div>
-            <CardTitle>Booking Requests</CardTitle>
-            <CardDescription>
-              {totalCount > 0 ? `${totalCount} pending booking${totalCount !== 1 ? 's' : ''} awaiting approval` : 'Pending bookings awaiting approval'}
-            </CardDescription>
-          </div>
-          {totalCount > 0 && (
-            <div className="text-2xl font-bold text-primary">
-              {totalCount}
-            </div>
-          )}
-        </div>
+        <CardTitle>Booking Requests</CardTitle>
+        <CardDescription>Pending bookings awaiting approval</CardDescription>
       </CardHeader>
       <CardContent>
-        {totalCount === 0 ? (
+        {bookings.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             No pending booking requests
           </div>
         ) : (
-          <>
-            <div className="space-y-4">
-              {bookings.map((booking) => (
-                <div
-                  key={booking.id}
-                  className="flex items-center justify-between p-4 border rounded-lg"
-                >
-                  <div className="flex-1">
-                    <p className="font-medium">
-                      {(booking.guest as any)?.first_name || 'Guest'} {(booking.guest as any)?.last_name || ''}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {(booking.room_type as any)?.name || 'Room'} • {new Date(booking.checkin).toLocaleDateString()} → {new Date(booking.checkout).toLocaleDateString()}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant="default"
-                      onClick={() => handleAccept(booking.id)}
-                      disabled={processing === booking.id}
-                    >
-                      <Check className="h-4 w-4" />
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      onClick={() => handleDeclineClick(booking.id)}
-                      disabled={processing === booking.id}
-                    >
-                      <X className="h-4 w-4" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-            {totalPages > 1 && (
-              <div className="flex items-center justify-between mt-4 pt-4 border-t">
-                <div className="text-sm text-muted-foreground">
-                  Showing {startIndex + 1}-{Math.min(endIndex, totalCount)} of {totalCount}
+          <div className="space-y-4">
+            {bookings.map((booking) => (
+              <div
+                key={booking.id}
+                className="flex items-center justify-between p-4 border rounded-lg"
+              >
+                <div className="flex-1">
+                  <p className="font-medium">
+                    {(booking.guest as any)?.first_name || 'Guest'} {(booking.guest as any)?.last_name || ''}
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    {(booking.room_type as any)?.name || 'Room'} • {new Date(booking.checkin).toLocaleDateString()} → {new Date(booking.checkout).toLocaleDateString()}
+                  </p>
                 </div>
                 <div className="flex gap-2">
                   <Button
-                    variant="outline"
                     size="sm"
-                    onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                    disabled={currentPage === 1}
+                    variant="default"
+                    onClick={() => handleAccept(booking.id)}
+                    disabled={processing === booking.id}
                   >
-                    <ChevronLeft className="h-4 w-4" />
+                    <Check className="h-4 w-4" />
                   </Button>
-                  <div className="flex items-center gap-1 px-2 text-sm">
-                    Page {currentPage} of {totalPages}
-                  </div>
                   <Button
-                    variant="outline"
                     size="sm"
-                    onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                    disabled={currentPage === totalPages}
+                    variant="destructive"
+                    onClick={() => handleDecline(booking.id)}
+                    disabled={processing === booking.id}
                   >
-                    <ChevronRight className="h-4 w-4" />
+                    <X className="h-4 w-4" />
                   </Button>
                 </div>
               </div>
-            )}
-          </>
+            ))}
+          </div>
         )}
       </CardContent>
-
-      {decliningBooking && (
-        <DeclineBookingDialog
-          booking={decliningBooking}
-          open={!!decliningBooking}
-          onOpenChange={(open) => !open && setDecliningBooking(null)}
-          onConfirm={handleDeclineConfirm}
-        />
-      )}
-
-      {assigningRoom && (
-        <AssignRoomDialog
-          booking={assigningRoom}
-          open={!!assigningRoom}
-          onOpenChange={(open) => !open && setAssigningRoom(null)}
-          onSuccess={handleRoomAssigned}
-        />
-      )}
     </Card>
   )
 }

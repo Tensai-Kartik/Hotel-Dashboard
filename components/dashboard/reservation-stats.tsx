@@ -8,10 +8,8 @@ import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { format, subDays, subWeeks, subMonths } from "date-fns"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
-import { useUserDemo } from "@/hooks/use-user-demo"
 
 export function ReservationStats() {
-  const { isDemo } = useUserDemo()
   const [data, setData] = useState<any[]>([])
   const [period, setPeriod] = useState<'day' | 'week' | 'month'>('month')
 
@@ -21,7 +19,7 @@ export function ReservationStats() {
 
   const loadStats = async () => {
     try {
-      if (isDemo) {
+      if (isDemoMode()) {
         const mockData = generateMockData()
         const bookings = mockData.bookings.filter((b: any) => 
           ['confirmed', 'checked_in', 'checked_out'].includes(b.status)

@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils"
 interface ImageUploadProps {
   value?: string | null
   onChange: (url: string | null) => void
-  bucket: "guest-images" | "room-images" | "staff-images" | "hotel-logo"
+  bucket: "guest-images" | "room-images" | "staff-images"
   label?: string
   className?: string
   disabled?: boolean

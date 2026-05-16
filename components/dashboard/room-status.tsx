@@ -5,24 +5,34 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
-import { useUserDemo } from "@/hooks/use-user-demo"
-import { useRealtime } from "@/lib/use-realtime"
-
-// Refresh interval for live updates (30 seconds)
 
 export function RoomStatus() {
-  const { isDemo } = useUserDemo()
   const [roomTypes, setRoomTypes] = useState<any[]>([])
 
   useEffect(() => {
     loadRoomTypes()
-    // Refresh every 30 seconds to get live updates
-    const interval = setInterval(loadRoomTypes, 30000)
-    return () => clearInterval(interval)
   }, [])
 
   const loadRoomTypes = async () => {
     try {
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        // Generate room counts for each type
+        const typesWithCounts = mockData.roomTypes.map((type: any) => {
+          const roomsForType = mockData.rooms.filter((r: any) => r.room_type_id === type.id)
+          const total = roomsForType.length
+          const occupied = roomsForType.filter((r: any) => r.status === 'occupied').length
+          return {
+            ...type,
+            total,
+            occupied,
+            available: total - occupied,
+          }
+        })
+        setRoomTypes(typesWithCounts)
+        return
+      }
+
       const supabase = createClient()
       const { data: types, error: typesError } = await supabase
         .from('room_types')
@@ -32,7 +42,7 @@ export function RoomStatus() {
 
       if (typesError) throw typesError
 
-      // Get room counts for each type - always use live data
+      // Get room counts for each type
       const typesWithCounts = await Promise.all(
         (types || []).map(async (type) => {
           const { data: rooms } = await supabase
@@ -55,31 +65,8 @@ export function RoomStatus() {
       setRoomTypes(typesWithCounts)
     } catch (error) {
       logError('ROOM_STATUS_LOAD_ERROR', error, { function: 'loadRoomTypes' })
-      // On error, try mock data only if in demo mode
-      if (isDemo) {
-        const mockData = generateMockData()
-        const typesWithCounts = mockData.roomTypes.map((type: any) => {
-          const roomsForType = mockData.rooms.filter((r: any) => r.room_type_id === type.id)
-          const total = roomsForType.length
-          const occupied = roomsForType.filter((r: any) => r.status === 'occupied').length
-          return {
-            ...type,
-            total,
-            occupied,
-            available: total - occupied,
-          }
-        })
-        setRoomTypes(typesWithCounts)
-      }
     }
   }
-
-  useEffect(() => {
-    loadRoomTypes()
-    // Refresh every 30 seconds to get live updates
-    const interval = setInterval(loadRoomTypes, 30000)
-    return () => clearInterval(interval)
-  }, [])
 
   return (
     <Card>

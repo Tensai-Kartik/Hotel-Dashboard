@@ -34,8 +34,6 @@ export async function POST(
       )
     }
 
-    const guest = booking.guest as any
-
     // Update booking status
     const { error: updateError } = await supabase
       .from('bookings')
@@ -56,52 +54,21 @@ export async function POST(
       )
     }
 
-    // Check if this was a website booking - if so, check if guest has other bookings
-    // If guest only has this pending/rejected booking from website, remove the guest
-    if (booking.source === 'website') {
-      const { data: otherBookings } = await supabase
-        .from('bookings')
-        .select('id, status')
-        .eq('guest_id', guest.id)
-        .neq('id', bookingId)
-
-      // If guest has no other accepted bookings, delete the guest
-      const hasAcceptedBookings = otherBookings?.some(b => 
-        ['confirmed', 'checked_in', 'checked_out'].includes(b.status)
-      )
-      
-      if (!hasAcceptedBookings && (!otherBookings || otherBookings.length === 0 || 
-          otherBookings.every(b => ['pending', 'rejected', 'cancelled'].includes(b.status)))) {
-        // Delete guest as they were only created for this website booking
-        await supabase
-          .from('guests')
-          .delete()
-          .eq('id', guest.id)
-      }
-    }
-
 
     // Send email and SMS notifications
+    const guest = booking.guest as any
     if (guest?.email) {
       try {
-        const emailResult = await sendBookingStatusEmail(
+        await sendBookingStatusEmail(
           booking as any,
           'rejected',
           guest.email,
-          `${guest.first_name || ''} ${guest.last_name || ''}`.trim() || 'Valued Guest'
+          `${guest.first_name || ''} ${guest.last_name || ''}`.trim()
         )
-        if (!emailResult.success) {
-          logError('BOOKING_DECLINE_EMAIL_FAILED', emailResult.error, {
-            function: 'POST /api/bookings/[id]/decline',
-            bookingId,
-            recipientEmail: guest.email,
-          })
-        }
       } catch (emailError) {
         logError('BOOKING_DECLINE_EMAIL_ERROR', emailError, {
           function: 'POST /api/bookings/[id]/decline',
           bookingId,
-          recipientEmail: guest.email,
         })
       }
     }

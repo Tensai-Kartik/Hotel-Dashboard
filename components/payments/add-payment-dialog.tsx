@@ -56,7 +56,7 @@ export function AddPaymentDialog({ open, onOpenChange, onSuccess }: AddPaymentDi
       const [bookingsResult, guestsResult] = await Promise.all([
         supabase
           .from('bookings')
-          .select('id, guest_id, checkin, checkout, guest:guests(first_name, last_name)')
+          .select('id, checkin, checkout, guest:guests(first_name, last_name)')
           .in('status', ['confirmed', 'checked_in'])
           .order('checkin', { ascending: false })
           .limit(100),
@@ -70,7 +70,7 @@ export function AddPaymentDialog({ open, onOpenChange, onSuccess }: AddPaymentDi
       if (bookingsResult.error) throw bookingsResult.error
       if (guestsResult.error) throw guestsResult.error
 
-      setBookings((bookingsResult.data || []) as any[])
+      setBookings((bookingsResult.data || []) as Booking[])
       setGuests((guestsResult.data || []) as Guest[])
     } catch (error) {
       logError('PAYMENT_DIALOG_LOAD_ERROR', error, { function: 'loadData' })

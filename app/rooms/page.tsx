@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo } from "react"
+import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { logError } from "@/lib/utils"
 import { useToast } from "@/hooks/use-toast"
@@ -29,111 +29,33 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { MoreHorizontal, Plus, Search, Edit, Trash2, ArrowUpDown, ArrowUp, ArrowDown } from "lucide-react"
-import React from "react"
+import { MoreHorizontal, Plus, Search, Edit, Trash2 } from "lucide-react"
 import { AddRoomDialog } from "@/components/rooms/add-room-dialog"
 import { EditRoomDialog } from "@/components/rooms/edit-room-dialog"
 import { DeleteRoomDialog } from "@/components/rooms/delete-room-dialog"
 import type { Room } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
-import { useRealtime } from "@/lib/use-realtime"
-import { Pagination } from "@/components/ui/pagination"
-import { useUserDemo } from "@/hooks/use-user-demo"
-
-const ITEMS_PER_PAGE = 6
 
 export default function RoomsPage() {
   const { toast } = useToast()
-  const { isDemo } = useUserDemo()
-  const [allRooms, setAllRooms] = useState<any[]>([])
+  const [rooms, setRooms] = useState<any[]>([])
   const [roomTypes, setRoomTypes] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [searchQuery, setSearchQuery] = useState("")
   const [statusFilter, setStatusFilter] = useState<string>("all")
   const [roomTypeFilter, setRoomTypeFilter] = useState<string>("all")
-  const [sortField, setSortField] = useState<keyof Room | "">("")
-  const [sortDirection, setSortDirection] = useState<"asc" | "desc">("asc")
-  const [currentPage, setCurrentPage] = useState(1)
   const [addingRoom, setAddingRoom] = useState(false)
   const [editingRoom, setEditingRoom] = useState<any>(null)
   const [deletingRoom, setDeletingRoom] = useState<any>(null)
-
-  const handleSort = (field: keyof Room) => {
-    if (sortField === field) {
-      setSortDirection(sortDirection === "asc" ? "desc" : "asc")
-    } else {
-      setSortField(field)
-      setSortDirection("asc")
-    }
-  }
-
-  const SortIcon = ({ field }: { field: keyof Room }) => {
-    if (sortField !== field) return <ArrowUpDown className="h-4 w-4 ml-1" />
-    return sortDirection === "asc" ? (
-      <ArrowUp className="h-4 w-4 ml-1" />
-    ) : (
-      <ArrowDown className="h-4 w-4 ml-1" />
-    )
-  }
-
-  const sortedRooms = useMemo(() => {
-    if (!sortField) return allRooms
-
-    const sorted = [...allRooms]
-    sorted.sort((a, b) => {
-      let aVal = (a as any)[sortField]
-      let bVal = (b as any)[sortField]
-
-      // Handle nested room_type
-      if (sortField === "room_type_id" && a.room_type && b.room_type) {
-        aVal = (a.room_type as any)?.name || ""
-        bVal = (b.room_type as any)?.name || ""
-      }
-
-      if (aVal === null || aVal === undefined) return 1
-      if (bVal === null || bVal === undefined) return -1
-
-      if (typeof aVal === "string" && typeof bVal === "string") {
-        return sortDirection === "asc"
-          ? aVal.localeCompare(bVal)
-          : bVal.localeCompare(aVal)
-      }
-
-      if (typeof aVal === "number" && typeof bVal === "number") {
-        return sortDirection === "asc" ? aVal - bVal : bVal - aVal
-      }
-
-      return 0
-    })
-    return sorted
-  }, [allRooms, sortField, sortDirection])
-
-  // Paginate sorted rooms
-  const totalPages = Math.ceil(sortedRooms.length / ITEMS_PER_PAGE)
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE
-  const endIndex = startIndex + ITEMS_PER_PAGE
-  const paginatedRooms = sortedRooms.slice(startIndex, endIndex)
-
-  // Reset to page 1 when filters change
-  useEffect(() => {
-    setCurrentPage(1)
-  }, [searchQuery, statusFilter, roomTypeFilter])
 
   useEffect(() => {
     loadRooms()
     loadRoomTypes()
   }, [])
 
-  useEffect(() => {
-    // Reload when filters change
-    if (!loading) {
-      loadRooms()
-    }
-  }, [statusFilter, roomTypeFilter, searchQuery])
-
   const loadRoomTypes = async () => {
     try {
-      if (isDemo) {
+      if (isDemoMode()) {
         const mockData = generateMockData()
         setRoomTypes(mockData.roomTypes)
         return
@@ -157,9 +79,15 @@ export default function RoomsPage() {
     try {
       setLoading(true)
       
+      if (isDemoMode()) {
+        const mockData = generateMockData()
+        setRooms(mockData.rooms as Room[])
+        setLoading(false)
+        return
+      }
+      
       const supabase = createClient()
       
-      // Always load all rooms first, then filter client-side for demo data
       let query = supabase
         .from('rooms')
         .select(`
@@ -168,67 +96,29 @@ export default function RoomsPage() {
         `)
         .order('room_number')
 
-      const { data, error } = await query
-
-      if (isDemo) {
-        const mockData = generateMockData()
-        let filteredRooms = mockData.rooms as Room[]
-        
-        if (statusFilter !== "all") {
-          filteredRooms = filteredRooms.filter(r => r.status === statusFilter)
-        }
-        if (roomTypeFilter !== "all") {
-          filteredRooms = filteredRooms.filter(r => (r as any).room_type_id === roomTypeFilter)
-        }
-        if (searchQuery) {
-          const searchLower = searchQuery.toLowerCase()
-          filteredRooms = filteredRooms.filter(r => r.room_number?.toLowerCase().includes(searchLower))
-        }
-        
-        setAllRooms(filteredRooms)
-        setLoading(false)
-        return
-      }
-
-      if (error) throw error
-
-      let filteredRooms = (data || []) as Room[]
-
-      // Apply filters client-side
       if (statusFilter !== "all") {
-        filteredRooms = filteredRooms.filter(r => r.status === statusFilter)
+        query = query.eq('status', statusFilter)
       }
 
       if (roomTypeFilter !== "all") {
-        filteredRooms = filteredRooms.filter(r => {
-          const roomTypeId = (r as any).room_type_id || (r.room_type as any)?.id
-          return roomTypeId === roomTypeFilter
-        })
+        query = query.eq('room_type_id', roomTypeFilter)
       }
 
       if (searchQuery) {
-        const searchLower = searchQuery.toLowerCase()
-        filteredRooms = filteredRooms.filter(r => 
-          r.room_number?.toLowerCase().includes(searchLower)
-        )
+        query = query.ilike('room_number', `%${searchQuery}%`)
       }
 
-      setAllRooms(filteredRooms)
-      
-      // Reset to page 1 if current page is out of bounds
-      if (currentPage > 1 && filteredRooms.length <= (currentPage - 1) * ITEMS_PER_PAGE) {
-        setCurrentPage(1)
-      }
+      const { data, error } = await query
+
+      if (error) throw error
+      setRooms(data || [])
     } catch (error) {
       logError('ROOMS_LOAD_ERROR', error, { function: 'loadRooms' })
-      if (!isDemo) {
-        setAllRooms([])
-        toast({
-          title: "Error",
-          description: "Failed to load rooms. Please refresh the page.",
-          variant: "destructive",
-        })
-      }
+      toast({
+        title: "Error",
+        description: "Failed to load rooms. Please refresh the page.",
+        variant: "destructive",
+      })
     } finally {
       setLoading(false)
     }
@@ -268,8 +158,14 @@ export default function RoomsPage() {
 
       <Card>
         <CardHeader>
-          <div className="flex flex-col md:flex-row gap-4 items-start md:items-center justify-between">
-            <div className="flex flex-col md:flex-row gap-2 flex-1">
+          <div className="flex flex-col gap-4">
+            <div>
+              <CardTitle>Room Inventory</CardTitle>
+              <CardDescription>
+                View and manage all rooms
+              </CardDescription>
+            </div>
+            <div className="flex flex-col md:flex-row gap-2">
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                 <Input
@@ -312,50 +208,25 @@ export default function RoomsPage() {
             <div className="text-center py-8 text-muted-foreground">
               Loading rooms...
             </div>
-          ) : sortedRooms.length === 0 ? (
+          ) : rooms.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
               No rooms found. {searchQuery && "Try adjusting your search."}
             </div>
           ) : (
-            <>
             <div className="rounded-md border">
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>
-                      <button
-                        onClick={() => handleSort("room_number" as keyof Room)}
-                        className="flex items-center hover:text-foreground"
-                      >
-                        Room Number
-                        <SortIcon field={"room_number" as keyof Room} />
-                      </button>
-                    </TableHead>
+                    <TableHead>Room Number</TableHead>
                     <TableHead>Room Type</TableHead>
-                    <TableHead>
-                      <button
-                        onClick={() => handleSort("floor" as keyof Room)}
-                        className="flex items-center hover:text-foreground"
-                      >
-                        Floor
-                        <SortIcon field={"floor" as keyof Room} />
-                      </button>
-                    </TableHead>
-                    <TableHead>
-                      <button
-                        onClick={() => handleSort("status" as keyof Room)}
-                        className="flex items-center hover:text-foreground"
-                      >
-                        Status
-                        <SortIcon field={"status" as keyof Room} />
-                      </button>
-                    </TableHead>
+                    <TableHead>Floor</TableHead>
+                    <TableHead>Status</TableHead>
                     <TableHead>Price/Day</TableHead>
                     <TableHead className="w-[100px]">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {paginatedRooms.map((room) => (
+                  {rooms.map((room) => (
                     <TableRow key={room.id}>
                       <TableCell className="font-medium">{room.room_number}</TableCell>
                       <TableCell>
@@ -401,16 +272,6 @@ export default function RoomsPage() {
                 </TableBody>
               </Table>
             </div>
-            {totalPages > 1 && (
-              <Pagination
-                currentPage={currentPage}
-                totalPages={totalPages}
-                onPageChange={setCurrentPage}
-                itemsPerPage={ITEMS_PER_PAGE}
-                totalItems={sortedRooms.length}
-              />
-            )}
-          </>
           )}
         </CardContent>
       </Card>

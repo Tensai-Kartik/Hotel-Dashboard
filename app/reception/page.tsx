@@ -13,12 +13,9 @@ import { format, addDays, startOfWeek, endOfWeek, eachDayOfInterval, isSameDay, 
 import { ChevronLeft, ChevronRight, Search } from "lucide-react"
 import type { Booking } from "@/types"
 import { isDemoMode, generateMockData } from "@/lib/demo-mode"
-import { useRealtime } from "@/lib/use-realtime"
-import { useUserDemo } from "@/hooks/use-user-demo"
 
 export default function ReceptionPage() {
   const { toast } = useToast()
-  const { isDemo } = useUserDemo()
   const [bookings, setBookings] = useState<Booking[]>([])
   const [loading, setLoading] = useState(true)
   const [selectedDate, setSelectedDate] = useState(new Date())
@@ -33,7 +30,7 @@ export default function ReceptionPage() {
     try {
       setLoading(true)
       
-      if (isDemo) {
+      if (isDemoMode()) {
         const mockData = generateMockData()
         // Filter bookings for the selected week
         const weekStart = startOfWeek(selectedDate)
@@ -74,7 +71,7 @@ export default function ReceptionPage() {
       if (error) throw error
 
       // Filter by search query if provided
-      let filteredBookings = (data || []) as Booking[]
+      let filteredBookings = data || []
       if (searchQuery) {
         filteredBookings = filteredBookings.filter((booking: any) => {
           const guest = booking.guest
@@ -89,17 +86,14 @@ export default function ReceptionPage() {
         })
       }
 
-      setBookings(filteredBookings)
+      setBookings(filteredBookings as Booking[])
     } catch (error) {
       logError('RECEPTION_BOOKINGS_LOAD_ERROR', error, { function: 'loadBookings' })
-      if (!isDemo) {
-        setBookings([])
-        toast({
-          title: "Error",
-          description: "Failed to load bookings. Please refresh the page.",
-          variant: "destructive",
-        })
-      }
+      toast({
+        title: "Error",
+        description: "Failed to load bookings. Please refresh the page.",
+        variant: "destructive",
+      })
     } finally {
       setLoading(false)
     }

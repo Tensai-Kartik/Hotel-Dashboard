@@ -16,26 +16,10 @@ export interface DemoSession {
 
 /**
  * Check if demo mode is active
- * Returns true only if:
- * 1. User has demo session in localStorage, OR
- * 2. Authenticated user's email is 'demo@sawantpalace.com'
- * 
- * @param userEmail - Optional user email to check. If not provided, checks localStorage only.
  */
-export function isDemoMode(userEmail?: string): boolean {
+export function isDemoMode(): boolean {
   if (typeof window === 'undefined') return false
-  
-  // Check localStorage first (for demo session)
-  if (localStorage.getItem(DEMO_SESSION_KEY) !== null) {
-    return true
-  }
-  
-  // Check email if provided
-  if (userEmail === 'demo@sawantpalace.com') {
-    return true
-  }
-  
-  return false
+  return localStorage.getItem(DEMO_SESSION_KEY) !== null
 }
 
 /**

@@ -51,7 +51,6 @@ export interface Guest {
   phone: string
   address?: string
   image_url?: string
-  avatar_url?: string
   total_stays: number
   total_spent: number
   outstanding_balance: number
@@ -60,7 +59,6 @@ export interface Guest {
   best_time_to_contact?: string
   created_at: string
   updated_at: string
-  bookings?: Booking[]
 }
 
 export interface Room {
@@ -225,6 +223,12 @@ export interface AppSettings {
   value: Record<string, unknown>
   created_at: string
   updated_at: string
+}
+
+  Rating: string
+  Review: string
+  'Room Type'?: string
+  Source?: string
 }
 
 // Chart data types
